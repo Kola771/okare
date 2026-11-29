@@ -2,6 +2,10 @@ import { Entity, Column, PrimaryColumn, UpdateDateColumn } from 'typeorm';
 import { Role } from './user.entity';
 import { DB_UUID_COL } from '../common/db-types';
 
+/**
+ * Table "role_permissions" — droits par rôle.
+ * Clé composite (role, permission).
+ */
 @Entity('role_permissions')
 export class RolePermission {
   @PrimaryColumn({ type: 'varchar' })

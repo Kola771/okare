@@ -6,7 +6,7 @@
 | ----------------- | ------------------------------------------------------------------------------ |
 | Framework         | NestJS 11 (TypeScript)                                                         |
 | ORM               | TypeORM 0.3                                                                    |
-| Base de données  | PostgreSQL 16+ (principal) / MySQL 8 (compatible) — sans PostGIS               |
+| Base de données  | PostgreSQL 16+ (principal) / MySQL 8 (compatible) — sans PostGIS              |
 | Sécurité        | Helmet                                                                         |
 | Validation        | class-validator + class-transformer                                            |
 | Hachage           | argon2                                                                         |
@@ -73,6 +73,9 @@ npm run migration:run
 
 # Annuler la dernière migration
 npm run migration:revert
+
+# supprime toutes les tables
+npm run migration:drop 
 
 # Générer une migration depuis les changements d'entités
 npm run migration:generate -- src/migrations/NomDeLaMigration
@@ -168,17 +171,40 @@ backend/
 │   │       └── permissions.decorator.ts   # @Permissions('country.create', ...) — métadonnées de permissions
 │   ├── entities/
 │   │   ├── country.entity.ts
-│   │   ├── user.entity.ts       # + enum Role
+│   │   ├── city.entity.ts
+│   │   ├── zone-category.entity.ts
+│   │   ├── zone.entity.ts
+│   │   ├── neighborhood.entity.ts
+│   │   ├── user.entity.ts            # + enum Role
 │   │   ├── session.entity.ts
-│   │   └── role-permission.entity.ts
-│   ├── countries/
-│   │   ├── countries.module.ts
-│   │   ├── countries.controller.ts  # CRUD — GET public, POST/PATCH ADMIN+, DELETE SUPER_ADMIN
-│   │   ├── countries.service.ts     # Requêtes PostgreSQL et MySQL, try/catch systématique
-│   │   └── dto/
-│   │       ├── create-country.dto.ts
-│   │       └── update-country.dto.ts
+│   │   ├── role-permission.entity.ts
+│   │   ├── vendor.entity.ts
+│   │   ├── media.entity.ts           # + enums MediaOwner, MediaStatus
+│   │   ├── point-of-sale.entity.ts   # + enums PosType, PosStatus, HolidayPolicy
+│   │   ├── dish.entity.ts            # + enums DishStatus, MealMoment
+│   │   ├── daily-special.entity.ts
+│   │   ├── dish-category.entity.ts
+│   │   ├── price-grid.entity.ts
+│   │   ├── public-holiday.entity.ts
+│   │   └── setting.entity.ts
+│   ├── countries/              # CRUD — GET public, POST/PATCH ADMIN+, DELETE SUPER_ADMIN
+│   ├── cities/                 # CRUD villes
+│   ├── zone-categories/        # CRUD catégories de zones
+│   ├── zones/                  # CRUD zones
+│   ├── neighborhoods/          # CRUD quartiers
+│   ├── vendors/                # CRUD vendeurs (soft delete)
+│   ├── media/                  # CRUD médias (stockage externe S3/R2)
+│   ├── points-of-sale/         # CRUD points de vente (soft delete)
+│   ├── dishes/                 # CRUD plats (soft delete)
+│   ├── daily-specials/         # CRUD plats du jour
+│   ├── dish-categories/        # CRUD catégories de plats
+│   ├── price-grid/             # CRUD grille de prix
+│   ├── public-holidays/        # CRUD jours fériés
+│   ├── settings/               # CRUD paramètres
 │   ├── common/
+│   │   ├── db-types.ts         # isPostgres, DB_JSON, DB_UUID_COL
+│   │   ├── cache/              # Module cache Redis
+│   │   ├── throttle/           # Rate limiting
 │   │   └── filters/
 │   │       └── global-exception.filter.ts
 │   └── migrations/

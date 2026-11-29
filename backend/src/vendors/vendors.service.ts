@@ -7,8 +7,10 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Vendor } from '@/entities/vendor.entity';
+import { User } from '@/entities/user.entity';
 import { CreateVendorDto } from './dto/create-vendor.dto';
 import { UpdateVendorDto } from './dto/update-vendor.dto';
+import { ImportVendorRowDto } from './dto/import-vendor-row.dto';
 
 /**
  * Service CRUD pour la table "vendors" (vendeurs).
@@ -26,6 +28,8 @@ export class VendorsService {
   constructor(
     @InjectRepository(Vendor)
     private readonly repo: Repository<Vendor>,
+    @InjectRepository(User)
+    private readonly userRepo: Repository<User>,
   ) {}
 
   /** Retourne tous les vendeurs actifs (non supprimés) triés par nom. */
@@ -107,6 +111,58 @@ export class VendorsService {
       this.logger.error(`Erreur lors de la suppression du vendeur ${id}`, error);
       throw new InternalServerErrorException('Impossible de supprimer ce vendeur.');
     }
+  }
+
+  /**
+   * Import en masse de vendeurs depuis un fichier XLS.
+   *
+   * Pour chaque ligne :
+   * 1. Cherche si addedBy (e-mail) correspond à un utilisateur existant
+   *    → si oui, l'enregistre comme followedById (la personne qui a amené le vendeur)
+   * 2. Construit le displayName = "firstName lastName"
+   * 3. Crée le vendeur avec createdById = l'utilisateur qui lance l'import
+   *
+   * Retourne un résumé : nombre créés, nombre échoués, et les lignes en erreur.
+   */
+  async bulkImport(
+    rows: ImportVendorRowDto[],
+    createdById: string,
+  ): Promise<{ created: number; failed: number; errors: { index: number; reason: string }[] }> {
+    let created = 0;
+    const errors: { index: number; reason: string }[] = [];
+
+    for (let i = 0; i < rows.length; i++) {
+      try {
+        const row = rows[i];
+
+        // Cherche l'utilisateur qui a amené ce vendeur via son e-mail
+        let followedById: string | null = null;
+        if (row.addedBy) {
+          const referrer = await this.userRepo.findOne({
+            where: { email: row.addedBy },
+          });
+          if (referrer) followedById = referrer.id;
+        }
+
+        const vendor = this.repo.create({
+          displayName: `${row.firstName} ${row.lastName}`.trim(),
+          contactName: `${row.firstName} ${row.lastName}`.trim(),
+          contactPhone: row.phone,
+          email: row.email || null,
+          followedById,
+          createdById,
+          notes: row.consent ? 'Accord donné' : 'Pas encore d\'accord',
+        });
+
+        await this.repo.save(vendor);
+        created++;
+      } catch (error) {
+        this.logger.error(`Erreur import vendeur ligne ${i}`, error);
+        errors.push({ index: i, reason: 'Erreur lors de la création.' });
+      }
+    }
+
+    return { created, failed: errors.length, errors };
   }
 
   /** Restaure un vendeur supprimé (soft-delete). Réservé au SUPER_ADMIN. */

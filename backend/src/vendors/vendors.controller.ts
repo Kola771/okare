@@ -11,6 +11,7 @@ import {
 import { VendorsService } from './vendors.service';
 import { CreateVendorDto } from './dto/create-vendor.dto';
 import { UpdateVendorDto } from './dto/update-vendor.dto';
+import { ImportVendorRowDto } from './dto/import-vendor-row.dto';
 import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
 import { RolesGuard } from '@/auth/guards/roles.guard';
 import { Roles } from '@/auth/decorators/roles.decorator';
@@ -51,6 +52,19 @@ export class VendorsController {
   @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.SUPER_ADMIN)
   create(@Body() dto: CreateVendorDto, @CurrentUser() user: User) {
     return this.vendorsService.create(dto, user.id);
+  }
+
+  /**
+   * Import en masse de vendeurs depuis un fichier XLS.
+   *
+   * Reçoit un tableau de lignes (parsées côté frontend) et crée chaque vendeur.
+   * Le champ addedBy contient l'e-mail de la personne qui a amené le vendeur :
+   * si un utilisateur avec cet e-mail existe, il est enregistré comme followedById.
+   */
+  @Post('import')
+  @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.SUPER_ADMIN)
+  bulkImport(@Body() rows: ImportVendorRowDto[], @CurrentUser() user: User) {
+    return this.vendorsService.bulkImport(rows, user.id);
   }
 
   /** Modifie un vendeur — réservé aux ADMIN, FIELD_AGENT et SUPER_ADMIN. */

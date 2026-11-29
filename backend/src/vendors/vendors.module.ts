@@ -4,9 +4,10 @@ import { VendorsController } from './vendors.controller';
 import { VendorsService } from './vendors.service';
 import { AuthModule } from '@/auth/auth.module';
 import { Vendor } from '@/entities/vendor.entity';
+import { User } from '@/entities/user.entity';
 
 @Module({
-  imports: [AuthModule, TypeOrmModule.forFeature([Vendor])],
+  imports: [AuthModule, TypeOrmModule.forFeature([Vendor, User])],
   controllers: [VendorsController],
   providers: [VendorsService],
 })

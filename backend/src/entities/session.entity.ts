@@ -2,6 +2,10 @@ import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn } from 't
 import { User } from './user.entity';
 import { DB_UUID_COL } from '../common/db-types';
 
+/**
+ * Table "sessions" — sessions d'authentification.
+ * Stocke le hash du token, l'appareil et l'expiration.
+ */
 @Entity('sessions')
 export class Session {
   @PrimaryGeneratedColumn('uuid')
