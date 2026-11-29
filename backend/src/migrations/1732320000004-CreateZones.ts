@@ -14,7 +14,7 @@ export class CreateZones1732320000004 implements MigrationInterface {
           "categoryId" UUID NOT NULL,
           "name" VARCHAR(255) NOT NULL,
           "code" VARCHAR(50) NOT NULL,
-          "boundary" geography(MultiPolygon,4326),
+          "boundary" geometry(MultiPolygon,4326),
           "dailySlotsOverride" INTEGER,
           "priceOverride" JSONB,
           "isActive" BOOLEAN NOT NULL DEFAULT false,

@@ -7,13 +7,14 @@ export class CreateCities1732320000002 implements MigrationInterface {
     const isPostgres = queryRunner.connection.options.type === 'postgres';
 
     if (isPostgres) {
+      await queryRunner.query(`CREATE EXTENSION IF NOT EXISTS postgis`);
       await queryRunner.query(
         `CREATE TABLE "cities" (
           "id" UUID NOT NULL DEFAULT gen_random_uuid(),
           "countryId" UUID NOT NULL,
           "name" VARCHAR(255) NOT NULL,
           "slug" VARCHAR(255) NOT NULL,
-          "center" geography(Point,4326),
+          "center" geometry(Point,4326),
           "isActive" BOOLEAN NOT NULL DEFAULT false,
           CONSTRAINT "PK_cities" PRIMARY KEY ("id"),
           CONSTRAINT "UQ_cities_slug" UNIQUE ("slug"),
