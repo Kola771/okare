@@ -43,10 +43,10 @@ export class User {
 
   @Column(
     isPostgres
-      ? { type: 'enum', enum: Role, array: true, default: [Role.CLIENT] }
-      : { type: 'json' },
+      ? { type: 'enum', enum: Role, default: Role.CLIENT }
+      : { type: 'varchar', length: 20, default: Role.CLIENT },
   )
-  roles!: Role[];
+  role!: Role;
 
   @Column({ ...DB_UUID_COL, nullable: true })
   homeZoneId!: string | null;

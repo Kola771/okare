@@ -25,13 +25,11 @@ export class RolesGuard implements CanActivate {
 
     const { user } = context.switchToHttp().getRequest();
 
-    if (!user || !user.roles) {
+    if (!user || !user.role) {
       throw new ForbiddenException('Accès refusé.');
     }
 
-    const hasRole = user.roles.some((role: Role) => requiredRoles.includes(role));
-
-    if (!hasRole) {
+    if (!requiredRoles.includes(user.role)) {
       throw new ForbiddenException('Accès refusé.');
     }
 

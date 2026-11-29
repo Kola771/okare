@@ -344,7 +344,7 @@ async function seedSuperAdmin() {
 
   const existing = await repo.findOneBy({ phone });
   if (existing) {
-    existing.roles = [Role.SUPER_ADMIN];
+    existing.role = Role.SUPER_ADMIN;
     if (email && !existing.email) existing.email = email;
     await repo.save(existing);
     console.log(`✓ Super-admin existant (${phone}) : rôle vérifié, mot de passe inchangé`);
@@ -356,7 +356,7 @@ async function seedSuperAdmin() {
   await repo.save(repo.create({
     phone, email, fullName,
     passwordHash: await argon2.hash(password, { type: argon2.argon2id }),
-    roles: [Role.SUPER_ADMIN],
+    role: Role.SUPER_ADMIN,
   }));
   console.log(`✓ Super-admin créé (${phone}) — activer la double authentification à la première connexion`);
 }

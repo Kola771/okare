@@ -34,18 +34,18 @@ export class PermissionsGuard implements CanActivate {
 
     const { user } = context.switchToHttp().getRequest();
 
-    if (!user || !user.roles) {
+    if (!user || !user.role) {
       throw new ForbiddenException('Accès refusé.');
     }
 
-    if (user.roles.includes(Role.SUPER_ADMIN)) {
+    if (user.role === Role.SUPER_ADMIN) {
       return true;
     }
 
     try {
       const grants = await this.rpRepo.find({
         where: {
-          role: In(user.roles),
+          role: user.role,
           permission: In(requiredPermissions),
           granted: true,
         },
