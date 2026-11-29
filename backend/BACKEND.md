@@ -6,7 +6,7 @@
 | ----------------- | ------------------------------------------------------------------------------ |
 | Framework         | NestJS 11 (TypeScript)                                                         |
 | ORM               | TypeORM 0.3                                                                    |
-| Base de données  | PostgreSQL 16 + PostGIS (principal) / MySQL 8 (compatible)                     |
+| Base de données  | PostgreSQL 16+ (principal) / MySQL 8 (compatible) — sans PostGIS               |
 | Sécurité        | Helmet                                                                         |
 | Validation        | class-validator + class-transformer                                            |
 | Hachage           | argon2                                                                         |
@@ -91,6 +91,17 @@ npm run test:e2e
 # ou
 npx tsx src/seed.ts
 ```
+
+## Données spatiales — pas de PostGIS
+
+Les coordonnées géographiques (villes, points de vente) sont stockées en simples
+colonnes `DOUBLE PRECISION` (`centerLat`/`centerLng`, `locationLat`/`locationLng`)
+au lieu de types `geometry(Point)` PostGIS. Raison : PostGIS nécessite une
+installation système séparée, incompatible avec un setup de dev rapide sous
+Windows/Laragon. Pour le périmètre actuel (Cotonou), des lat/lng simples suffisent.
+Les contours de zones (`boundaryGeoJson`) sont stockés en JSONB/JSON (GeoJSON brut).
+
+Si PostGIS est ajouté en production, une migration de transformation suffira.
 
 ## Migrations
 

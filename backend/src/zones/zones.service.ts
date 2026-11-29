@@ -17,8 +17,8 @@ import { UpdateZoneDto } from './dto/update-zone.dto';
  * - Utilise le repository TypeORM → fonctionne sur PostgreSQL et MySQL.
  * - Toutes les fonctions utilisent un try/catch.
  * - Les erreurs SQL ne sont jamais exposées à l'utilisateur.
- * - Note : le champ "boundary" (geography) n'est pas géré ici — il sera
- *   traité via un endpoint dédié avec requêtes spatiales (raw SQL).
+ * - Note : le champ "boundaryGeoJson" (GeoJSON stocké en JSONB) n'est pas
+ *   géré ici — il sera traité via un endpoint dédié.
  */
 @Injectable()
 export class ZonesService {
