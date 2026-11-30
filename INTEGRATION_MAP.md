@@ -1,0 +1,652 @@
+# OKARE — Plan d'intégration Backend ↔ Frontend
+
+> Document de référence pour l'équipe (3 personnes).
+> Chaque section liste les pages, les fonctions mock actuelles et les endpoints backend à créer ou adapter.
+>
+> **Légende** : ✅ = endpoint CRUD existant · 🔧 = existe mais à adapter/enrichir · ❌ = endpoint manquant à créer
+>
+> **Date** : 30/11/2026
+
+---
+
+## 0. AUTH — BLOQUEUR PRINCIPAL
+
+> Tout le reste dépend de l'authentification. À faire en premier.
+
+| Endpoint | Statut | Description |
+|---|---|---|
+| `POST /api/v1/auth/register` | 🔧 | Inscription (phone + password, argon2). Appliquer `PASSWORD_RULES` (8 car, 1 maj, 1 chiffre, 1 spécial). Retourner `Me` + cookie JWT httpOnly. |
+| `POST /api/v1/auth/login` | 🔧 | Connexion. Retourner `Me` (phoneMasked, role, homeZoneId/Name, stats {contacts, favorites, reviews}, hasGoogle). Créer une session dans `sessions`. |
+| `POST /api/v1/auth/logout` | 🔧 | Déconnexion. Révoquer la session dans `sessions`. |
+| `GET /api/v1/auth/me` | 🔧 | Profil utilisateur connecté → retourner exactement `Me`. |
+| `PATCH /api/v1/auth/me` | 🔧 | Modifier : fullName, email, homeZoneId, budgetMaxXof, notifyFavorites, askFollowUp, notifyNews. |
+| `DELETE /api/v1/auth/me` | ❌ | Soft-delete du compte + suppression favoris + déconnexion. |
+| `POST /api/v1/auth/forgot-password` | ❌ | Phase 2 (simuler `{ ok: true }`). |
+| `GET /api/v1/auth/google` | ❌ | OAuth Google. Phase 2. |
+
+**Vues concernées** : `/login`, `/account`, toutes les pages authentifiées.
+
+**Type `Me`** (retourné par login/register/getMe) :
+```ts
+{ id, fullName, phoneMasked, role, email, homeZoneId, homeZoneName,
+  budgetMaxXof, notifyFavorites, askFollowUp, notifyNews, hasGoogle,
+  stats: { contacts, favorites, reviews } }
+```
+
+---
+
+## 1. CLIENT (visiteur / connecté)
+
+### 1.1 — `/` (Accueil client)
+
+**Page** : `app/page.tsx` → `HomeScreen`
+**Fonctions mock** :
+- `getFeed(query: FeedQuery)` → liste paginée de plats/POS triés par pertinence
+- `getDishCategories()` → catégories de plats actives
+
+**Backend** :
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getFeed` | `GET /api/v1/catalog/feed?zoneId=&lat=&lng=&budget=&openNow=&moment=&limit=&cursor=` | ❌ | **Créer un `CatalogController`** : requête complexe (tri visibilité, promotions, distance, horaires, plats du jour). C'est le moteur principal du client. Retourne `FeedPage { items: FeedItem[], total, nextCursor }`. |
+| `getDishCategories` | `GET /api/v1/dish-categories` | 🔧 | Existe mais protégé par `@Roles(ADMIN)`. **Rendre public** (sans auth). Ne retourner que `isActive = true`. |
+
+**Adaptations** :
+- Le `FeedItem` est une vue calculée (POS + plat du jour + distance + statut d'ouverture + classe de visibilité). Ce n'est pas un CRUD — c'est une **requête composée** avec jointures POS/dishes/dailySpecials/zones + calcul de distance + tri.
+
+---
+
+### 1.2 — `/p/[slug]` (Fiche point de vente)
+
+**Page** : `app/p/[slug]/page.tsx` → `PosScreen`
+**Fonctions mock** :
+- `getPos(slug, viewer?)` → `PosPage` (pos + menu + avis récents)
+
+**Backend** :
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getPos(slug)` | `GET /api/v1/catalog/pos/:slug?lat=&lng=` | ❌ | **Créer** dans `CatalogController`. Retourne `PosPage` : infos POS (sans adresse exacte si Particulier), menu visible (plats PUBLISHED + plats du jour marqués), 3 derniers avis PUBLISHED, note moyenne, photo de couverture. |
+
+**Adaptations** :
+- Le slug est l'identifiant public (pas l'UUID). L'endpoint doit chercher par `slug`, pas par `id`.
+- `distanceM` est calculé côté serveur à partir du `viewer` (lat/lng).
+- `openStatus` est calculé en temps réel à partir de `openingHours` + `posDayOverrides` + `publicHolidays`.
+- `publicPoint` : si `hasPublicPlace = false`, renvoyer un point décalé (~300 m), jamais la vraie position.
+- Le menu ne montre que les plats `status = PUBLISHED` et non supprimés, avec `isSpecial` et `isSoldOut` calculés du jour.
+
+---
+
+### 1.3 — `/p/[slug]/dish/[dishSlug]` (Fiche plat)
+
+**Page** : `app/p/[slug]/dish/[dishSlug]/page.tsx` → `DishScreen`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getDish(slug, dishSlug)` | `GET /api/v1/catalog/pos/:slug/dish/:dishSlug?lat=&lng=` | ❌ | **Créer** dans `CatalogController`. Retourne le plat + résumé POS + autres plats du même POS + note + photos. |
+
+---
+
+### 1.4 — `/map` (Carte)
+
+**Page** : `app/map/page.tsx` → `MapScreen` (client-side)
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getMap(query)` | `GET /api/v1/catalog/map?zoneId=&lat=&lng=&bbox=&openNow=&budget=` | ❌ | **Créer** dans `CatalogController`. Même moteur que le feed, mais retourne des marqueurs (posId, lat, lng, prix, label, openState…). Limité à 200 résultats. |
+
+---
+
+### 1.5 — `/search` (Recherche)
+
+**Page** : `app/search/page.tsx` → `SearchScreen`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `search(query)` | `GET /api/v1/catalog/search?q=&zoneId=&lat=&lng=…` | ❌ | **Créer** dans `CatalogController`. Recherche full-text sur nom du plat, nom du POS, catégorie de plat. Phase 1 : `ILIKE '%q%'` ; phase 2 : `tsvector`. |
+
+---
+
+### 1.6 — `/login` (Connexion)
+
+Voir **section 0 — AUTH** ci-dessus.
+
+---
+
+### 1.7 — `/account` (Mon compte)
+
+**Page** : `app/account/page.tsx` → `AccountScreen`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getMe` | `GET /api/v1/auth/me` | 🔧 | Voir section 0. |
+| `updateMe` | `PATCH /api/v1/auth/me` | 🔧 | Voir section 0. |
+| `deleteMe` | `DELETE /api/v1/auth/me` | ❌ | Voir section 0. |
+| `logout` | `POST /api/v1/auth/logout` | 🔧 | Voir section 0. |
+
+---
+
+### 1.8 — `/account/claim` (Demande de rattachement vendeur)
+
+**Page** : `app/account/claim/page.tsx` → `ClaimScreen`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `claimWithCode(code)` | `POST /api/v1/claim-requests/by-code` | ❌ | **Créer** : vérifier le code 6 chiffres, lier vendor → user, donner le rôle VENDOR. |
+| `requestClaim(phone)` | `POST /api/v1/claim-requests/by-phone` | ❌ | **Créer** : cherche le vendeur par `contactPhone`, crée une demande PENDING. |
+| `getMyClaims` | `GET /api/v1/claim-requests/mine` | ❌ | **Créer** : retourne les demandes de l'utilisateur connecté avec `vendorName`. |
+
+**Adaptations** :
+- Le `ClaimRequestsController` actuel est orienté admin (findAll, findPending). Il faut ajouter les routes CLIENT.
+- La logique de rattachement : mettre à jour `vendor.userId`, donner le rôle `VENDOR`, audit log.
+
+---
+
+### 1.9 — `/favorites` (Mes favoris)
+
+**Page** : `app/favorites/page.tsx` → `FavoritesScreen`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getFavoriteIds` | `GET /api/v1/favorites` | ✅ | Existe. **Adapter** : ne retourner que les `posId` pour le client. |
+| `addFavorite` | `POST /api/v1/favorites` | ✅ | Existe. |
+| `removeFavorite` | `DELETE /api/v1/favorites/:posId` | ✅ | Existe. |
+| `getFavoritesToday` | `GET /api/v1/favorites/today?lat=&lng=` | ❌ | **Créer** : pour chaque favori, joindre POS + plat du jour + statut d'ouverture + distance. Vue composée. |
+| `getMyContacts` | `GET /api/v1/contact-events/mine?limit=20` | ❌ | **Créer** : 20 derniers contacts du client avec posName, posSlug, dishName, answer, canAnswer. |
+| `setFavoritesDigest` | `PATCH /api/v1/auth/me` | 🔧 | Champ `notifyFavorites` sur le profil. |
+
+---
+
+### 1.10 — `/q/[code]` (QR code)
+
+**Page** : `app/q/[code]/page.tsx` — redirection vers `/p/{slug}?src=qr`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `resolveQrCode` | `GET /api/v1/catalog/qr/:code` | ❌ | **Créer** (public, sans auth) : cherche le POS par `qrCode`, incrémente `qrScans` dans `pos_daily_stats` (une fois par appareil/heure via cookie `okare_device`). Retourne `{ slug, unavailable }`. |
+
+---
+
+### 1.11 — `/r/[token]` (Rapport partagé)
+
+**Page** : `app/r/[token]/page.tsx` → `StatsView`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getSharedReport` | `GET /api/v1/catalog/report/:token` | 🔧 | Le CRUD stats-share-links existe mais ne retourne que le lien brut. **Adapter** : vérifier `revokedAt`, calculer le `StatsReport` (30 derniers jours) à partir de `pos_daily_stats` + `pos_dish_daily_stats`. Public (sans auth). |
+
+---
+
+### 1.12 — Contacts (modales, pas de page dédiée)
+
+**Fonctions mock** (appelées depuis la fiche POS / plat / favoris) :
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `createContact` | `POST /api/v1/contact-events` | ✅ | Existe, mais le service doit être **enrichi** : calcul de `isCounted` (dédoublonnage), génération de l'URL WhatsApp/tel, création automatique du `follow_up`, incrément des stats journalières. |
+| `getPendingFollowUp` | `GET /api/v1/contact-follow-ups/pending` | ❌ | **Créer** : retourne le suivi le plus récent sans réponse, entre 10 min et 48h, pour l'utilisateur connecté. |
+| `getFollowUp` | `GET /api/v1/contact-follow-ups/:contactId` | ✅ | Existe. |
+| `answerFollowUp` | `PATCH /api/v1/contact-follow-ups/:contactId/answer` | ✅ | Existe, mais le service doit **créer les `order_items`** quand la réponse est YES. |
+
+---
+
+### 1.13 — Signalements et avis (modales)
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `createReport` | `POST /api/v1/reports` | ✅ | Existe. Vérifier la logique de dédoublonnage (1 signalement/raison/POS/jour). |
+| `createReview` | `POST /api/v1/reviews` | ✅ | Existe. Doit vérifier : contact existant, follow-up YES, pas de doublon, dans les 14 jours. |
+| `getNotifications` | `GET /api/v1/notifications` | ✅ | Existe. Filtrer par userId connecté. |
+
+---
+
+## 2. VENDEUR
+
+### 2.1 — `/seller` (Accueil vendeur)
+
+**Page** : `app/seller/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getVendorMe` | `GET /api/v1/vendors/me` | ❌ | **Créer** : retourne `VendorHome` = infos vendeur + ses points (enrichis : openStatus, contacts7d, contacts30, qrScans7d, dishCount, rating, special) + contacts today/yesterday + zones. Vue composée à partir de `vendors` + `points_of_sale` + `pos_daily_stats` + `zones` + `neighborhoods`. |
+
+**Adaptations** :
+- `VendorHome` est la vue la plus riche. Le vendeur est identifié par `vendor.userId = currentUser.id`.
+- `contactsToday` / `contactsYesterday` : somme des contacts de tous les POS du vendeur, par date.
+- `zones` : zones où se trouvent ses POS, avec centres et quartiers.
+
+---
+
+### 2.2 — `/seller/points` (Mes points de vente)
+
+Utilise `getVendorMe()` — même endpoint que 2.1.
+
+---
+
+### 2.3 — `/seller/points/new` (Créer un point)
+
+**Page** : `app/seller/points/new/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getZones` | `GET /api/v1/zones?active=true` | 🔧 | Existe (admin), doit être **public** pour le formulaire. |
+| `locate` | `GET /api/v1/catalog/locate?lat=&lng=` | ❌ | **Créer** (public) : trouve la zone par position. |
+| `checkDuplicates` | `POST /api/v1/points-of-sale/check-duplicates` | ❌ | **Créer** : cherche les POS proches (<50m) ou avec le même WhatsApp. |
+| `createPos` | `POST /api/v1/points-of-sale` | ✅ | Existe, mais le service doit être **enrichi** : calcul de la zone depuis lat/lng, création du vendeur si besoin, génération du slug unique et du QR code, stockage des photos (via `StorageService`), logique Particulier = 1 seul POS. |
+| `getDishCategories` | `GET /api/v1/dish-categories` | 🔧 | Rendre public. |
+
+---
+
+### 2.4 — `/seller/points/[posId]` (Vue d'ensemble d'un point)
+
+**Page** : `app/seller/points/[posId]/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getManagedPos` | `GET /api/v1/points-of-sale/:id/managed` | ❌ | **Créer** : retourne `ManagedPos` (toutes les infos de gestion : openStatus, contacts 7j/30j, QR scans 7j, plat du jour, horaires, note, todayOverride, dishCount…). Vue composée. |
+
+---
+
+### 2.5 — `/seller/points/[posId]/info` (Informations du point)
+
+**Page** : `app/seller/points/[posId]/info/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getPosInfo` | `GET /api/v1/points-of-sale/:id` | ✅ | Vérifier que les champs correspondent à `PosInfo` (name, type, description, landmark, whatsappPhone, callPhone, hasPublicPlace, services, version, zoneName, neighborhood). |
+| `updatePosInfo` | `PATCH /api/v1/points-of-sale/:id` | ✅ | **Ajouter** contrôle de version (`input.version !== pos.version → 409`). |
+| `deletePos` | `DELETE /api/v1/points-of-sale/:id` | ✅ | Existe (soft-delete). |
+| Photos (cover, add, remove) | `GET/POST/DELETE /api/v1/media/…` | 🔧 | CRUD media existe. Adapter pour filtrer par `ownerType + ownerId + kind`. |
+
+---
+
+### 2.6 — `/seller/points/[posId]/menu` (Menu)
+
+**Page** : `app/seller/points/[posId]/menu/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getMenu` | `GET /api/v1/dishes/pos/:posId` | ✅ | **Adapter** : ajouter `isSpecial`, `isSoldOut`, `specialYesterday`, `illustrationKey` (jointure dish_categories + daily_specials). |
+| `saveDish` | `POST/PATCH /api/v1/dishes` | ✅ | **Adapter** : gérer `isSpecial` → insertion/suppression dans `daily_specials`, et `available` → `soldOutOn`. |
+| `dishAction` | `POST /api/v1/dishes/:id/action` | ❌ | **Créer** : un seul endpoint pour publish/hold/sold-out/back-in-stock/delete/special-on/special-off. |
+| `repeatYesterdaySpecials` | `POST /api/v1/points-of-sale/:id/repeat-specials` | ❌ | **Créer** : copie les plats du jour d'hier vers aujourd'hui (max 3). |
+| `markPricesChecked` | `PATCH /api/v1/points-of-sale/:id/prices-checked` | ❌ | **Créer** : met à jour `pricesCheckedAt`, incrémente `version`. |
+
+---
+
+### 2.7 — `/seller/points/[posId]/menu/[dishId]` (Éditer un plat)
+
+**Page** : `app/seller/points/[posId]/menu/[dishId]/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getDish` | `GET /api/v1/dishes/:id` | ✅ | Existe. |
+| `getDishCategories` | `GET /api/v1/dish-categories` | 🔧 | Rendre public. |
+
+---
+
+### 2.8 — `/seller/points/[posId]/hours` (Horaires)
+
+**Page** : `app/seller/points/[posId]/hours/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `saveOpeningHours` | `PATCH /api/v1/points-of-sale/:id` | 🔧 | Champs `openingHours` (JSONB), `holidayPolicy`, `hoursConfirmedAt` doivent être dans le DTO. |
+| `setDayStatus` | `PUT /api/v1/points-of-sale/:id/day-status` | ❌ | **Créer** : upsert/delete sur `pos_day_overrides` pour businessDate = today. `null` → supprimer l'override. |
+
+---
+
+### 2.9 — `/seller/points/[posId]/qr` (QR code)
+
+Lecture seule — utilise `getManagedPos` qui retourne `qrCode`. Pas d'appel API spécifique.
+
+---
+
+### 2.10 — `/seller/points/[posId]/stats` (Statistiques)
+
+**Page** : `app/seller/points/[posId]/stats/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getPosStats` | `GET /api/v1/points-of-sale/:id/stats?from=&to=&days=` | ❌ | **Créer** : le CRUD `pos-stats` retourne des lignes brutes. Il faut un **endpoint agrégé** qui calcule `StatsReport` (sommes, comparaison période précédente, byDay[], byDish[], byPos[]). Le cas `posId='all'` (tous les POS du vendeur) n'existe pas non plus. |
+| `createShareLink` | `POST /api/v1/stats-share-links` | ✅ | Existe. Doit générer un token unique et retourner `{ url: /r/{token}, token }`. |
+
+---
+
+### 2.11 — `/seller/points/[posId]/reviews` (Avis)
+
+**Page** : `app/seller/points/[posId]/reviews/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getPosReviews` | `GET /api/v1/reviews/pos/:posId` | ✅ | **Adapter** : retourner `ManagedReview` (avec `author` = nom anonymisé, `dishName` = jointure, `reply` = vendorReply). |
+| `replyReview` | `PATCH /api/v1/reviews/:id` | ✅ | Champs : `vendorReply`, `vendorRepliedAt`, `vendorRepliedById`. |
+
+---
+
+### 2.12 — `/seller/profile` (Profil vendeur)
+
+**Page** : `app/seller/profile/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `updateVendorProfile` | `PATCH /api/v1/vendors/me` | ❌ | **Créer** : met à jour `displayName` et `contactName` du vendeur lié au compte connecté. |
+
+---
+
+## 3. AGENT TERRAIN (`FIELD_AGENT`)
+
+L'agent utilise les mêmes vues que le vendeur + le dashboard (accès restreint à ses zones).
+
+### 3.1 — Vues partagées avec le vendeur
+Toutes les routes `/seller/points/*` fonctionnent pour l'agent (via la permission `pos.update`).
+L'agent peut créer des points pour d'autres vendeurs (`input.vendorId`).
+
+### 3.2 — Dashboard (accès limité à ses zones)
+L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaison agent–zone).
+
+**Endpoints spécifiques agent** :
+| Fonction | Endpoint | Statut | À faire |
+|---|---|---|---|
+| `createClaimCode(vendorId)` | `POST /api/v1/claim-requests/claim-code` | ❌ | **Créer** : l'agent/admin génère un code 6 chiffres pour un vendeur, retourne le code + URL WhatsApp. |
+
+**Adaptations** :
+- La logique de scope (filtrer les requêtes de l'agent à ses zones) doit être ajoutée dans chaque endpoint de liste du dashboard. Chaque requête vérifie `agent_zones` pour le rôle `FIELD_AGENT`.
+
+---
+
+## 4. ADMIN
+
+### 4.1 — `/dashboard` (Tableau de bord — DB1)
+
+**Page** : `app/dashboard/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getAdminDashboard` | `GET /api/v1/admin/dashboard?country=&city=&zone=&nb=&from=&to=` | ❌ | **Créer un `AdminDashboardController`** : vue composée très riche (contacts 30j, confirmés 30j, note moyenne, POS publiés, nouveaux 7j, courbe par jour, top plats, watchlist, activité récente). Calculé à partir de `pos_daily_stats`, `pos_dish_daily_stats`, `reviews`, `reports`, `audit_logs`. |
+
+---
+
+### 4.2 — `/dashboard/points` (Points de vente — DB2)
+
+**Page** : `app/dashboard/points/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `listTeamPos` | `GET /api/v1/admin/pos?filter=&zone=&type=&from=&to=` | 🔧 | Existe mais ne gère pas les filtres avancés (pending, prices, lowResponse, suspended, inactive, potential). **Enrichir** la requête avec jointures sur `pos_daily_stats`, `vendors`, `zones`. |
+| `moderatePos` | `POST /api/v1/points-of-sale/:id/moderate` | ❌ | **Créer** : cycle de vie (hold, publish, suspend, reactivate, archive). Suspension = admin seulement, motif obligatoire. |
+
+---
+
+### 4.3 — `/dashboard/points/[posId]` (Détail d'un point — DB3)
+
+**Page** : `app/dashboard/points/[posId]/page.tsx` (onglets : info, menu, hours, stats, reviews, ads, qr, history)
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getPosSheet` | `GET /api/v1/points-of-sale/:id/sheet` | ❌ | **Créer** : vue composée (PosInfo + location + vendor + agent + featured + special). |
+| `getPosAds` | `GET /api/v1/subscriptions?posId=` | 🔧 | CRUD existe. Adapter pour retourner le format `AdRow` (plan, status, dates, zones, montant). |
+| `getPosHistory` | `GET /api/v1/audit-logs?entityId=:posId` | 🔧 | CRUD existe. Ajouter un filtre par `entityId` incluant les plats du POS. |
+| Photos | `GET/POST/DELETE /api/v1/media/…` | 🔧 | CRUD media existe. Upload via `StorageService` (Sharp). |
+
+---
+
+### 4.4 — `/dashboard/vendors` (Vendeurs — DB8)
+
+**Page** : `app/dashboard/vendors/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `listVendors` | `GET /api/v1/admin/vendors?from=&to=&zone=&city=` | 🔧 | CRUD existe. **Enrichir** : calculer `points[]`, `hasAccount`, `agentName`, `ageDays`, `contacts30`, `mainPosId`, `adLabel`. |
+| Import XLS | `POST /api/v1/vendors/import` | ✅ | Fait. |
+
+---
+
+### 4.5 — `/dashboard/vendors/[vendorId]` (Détail vendeur)
+
+**Page** : `app/dashboard/vendors/[vendorId]/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `createClaimCode` | `POST /api/v1/claim-requests/claim-code` | ❌ | Voir section 3.2. |
+
+---
+
+### 4.6 — `/dashboard/zones` (Zones — DB5)
+
+**Page** : `app/dashboard/zones/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `listZonesAdmin` | `GET /api/v1/zones` | 🔧 | Existe. **Enrichir** : calculer `neighborhoods[]`, `points` (count), `center`, `slots`. |
+| `createZone` | `POST /api/v1/zones` | ✅ | Existe. |
+| `updateZone` | `PATCH /api/v1/zones/:id` | ✅ | Existe. |
+| `setZoneActive` | `PATCH /api/v1/zones/:id` | ✅ | Via l'update (champ `isActive`). |
+| `getPriceGrid` | `GET /api/v1/price-grid` | ✅ | Existe. |
+| `savePriceGrid` | `PATCH /api/v1/price-grid` | ✅ | Existe. |
+
+---
+
+### 4.7 — `/dashboard/geography` (Pays, villes, quartiers)
+
+**Page** : `app/dashboard/geography/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getGeography` | `GET /api/v1/admin/geography` | ❌ | **Créer** : vue composée (pays + villes + zones + quartiers avec compteurs). |
+| `createCountry` | `POST /api/v1/countries` | ✅ | Existe. |
+| `createCity` | `POST /api/v1/cities` | ✅ | Existe. Doit aussi créer les 3 catégories A/B/C pour la ville. |
+| `setCityActive` | `PATCH /api/v1/cities/:id` | ✅ | Via l'update. |
+| `saveNeighborhood` | `POST/PATCH /api/v1/neighborhoods` | ✅ | Existe. |
+| `deleteNeighborhood` | `DELETE /api/v1/neighborhoods/:id` | ✅ | Existe. Vérifier qu'aucun POS n'utilise ce quartier. |
+
+---
+
+### 4.8 — `/dashboard/claims` (Demandes de rattachement)
+
+**Page** : `app/dashboard/claims/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `listClaims` | `GET /api/v1/claim-requests` | ✅ | Existe. **Enrichir** : joindre vendor (name, contactName, phone, points), requester (name, phone), samePhone. |
+| `reviewClaim` | `PATCH /api/v1/claim-requests/:id/review` | ✅ | Existe. Doit aussi lier vendor → user, donner le rôle VENDOR, rejeter les autres demandes. |
+
+---
+
+### 4.9 — `/dashboard/users` (Utilisateurs — DB6)
+
+**Page** : `app/dashboard/users/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `listUsers` | `GET /api/v1/admin/users` | ❌ | **Créer un `UsersAdminController`** : liste avec `phone` (masqué), `role`, `scope`, `lastSeen`, `blocked`, `totp`. |
+| `createUser` | `POST /api/v1/admin/users` | ❌ | **Créer** : un compte sans mot de passe (sera défini à la première connexion). |
+| `updateUser` | `PATCH /api/v1/admin/users/:id` | ❌ | **Créer** : modifier fullName, phone, email, role. |
+| `deleteUser` | `DELETE /api/v1/admin/users/:id` | ❌ | **Créer** : soft-delete. |
+| `setUserBlocked` | `PATCH /api/v1/admin/users/:id/block` | ❌ | **Créer**. |
+| `setUserRoles` | `PATCH /api/v1/admin/users/:id/role` | ❌ | **Créer** (SUPER_ADMIN only). |
+
+---
+
+### 4.10 — `/dashboard/roles` (Droits par rôle — DB7)
+
+**Page** : `app/dashboard/roles/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getRolePermissions` | `GET /api/v1/role-permissions` | ✅ | Existe. **Adapter** le format : le frontend attend `{ 'pos.read.public': ['CLIENT', 'VENDOR', …] }` (permission → rôles qui l'ont). |
+| `setRolePermission` | `POST/DELETE /api/v1/role-permissions` | ✅ | Existe. |
+
+---
+
+### 4.11 — `/dashboard/reports` (Signalements — DB9)
+
+**Page** : `app/dashboard/reports/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `listReports` | `GET /api/v1/reports` | ✅ | Existe. **Enrichir** : joindre POS (name, type, zone), calculer `effect`. |
+| `resolveReport` | `PATCH /api/v1/reports/:id/resolve` | ✅ | Existe. |
+
+---
+
+### 4.12 — `/dashboard/audit` (Journal d'audit — DB10)
+
+**Page** : `app/dashboard/audit/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `listAudit` | `GET /api/v1/audit-logs?limit=200` | ✅ | Existe. **Enrichir** : joindre `users` pour `who` et `role`. |
+
+---
+
+### 4.13 — `/dashboard/media` (Médiathèque — DB11)
+
+**Page** : `app/dashboard/media/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getMediaLibrary` | `GET /api/v1/admin/media` | ❌ | **Créer** : vue composée (stats + liste enrichie avec POS name, uploadedBy name, state calculé). |
+| `reviewMedia` | `PATCH /api/v1/media/:id/review` | ❌ | **Créer** : approve → status READY ; reject → status REJECTED. |
+| `assignMedia` | `PATCH /api/v1/media/:id/assign` | ❌ | **Créer** : lier une photo à un POS (façade ou autre). |
+| `deleteMedia` | `DELETE /api/v1/media/:id` | ✅ | Existe (soft-delete). |
+
+---
+
+### 4.14 — `/dashboard/settings` (Paramètres — DB12)
+
+**Page** : `app/dashboard/settings/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `getSettings` | `GET /api/v1/settings` | ✅ | Existe. **Adapter** : retourner un objet fusionné au lieu de lignes clé/valeur. |
+| `saveSettings` | `PATCH /api/v1/settings` | ✅ | Existe. Accepter un objet et éclater en lignes clé/valeur. |
+
+---
+
+### 4.15 — `/dashboard/more` (Plus)
+
+**Page** : `app/dashboard/more/page.tsx`
+
+| Fonction mock | Endpoint backend | Statut | À faire |
+|---|---|---|---|
+| `listAdsOverview` | `GET /api/v1/subscriptions/overview` | ❌ | **Créer** : compter les abonnements actifs et en attente de paiement. |
+
+---
+
+## 5. SUPER-ADMIN
+
+Le super-admin a toutes les permissions de l'admin, plus :
+
+### 5.1 — Droits exclusifs
+
+| Fonction | Endpoint | Statut | Restriction |
+|---|---|---|---|
+| `setUserRoles` | `PATCH /api/v1/admin/users/:id/role` | ❌ | `SUPER_ADMIN` only (permission `role.assign`). |
+| `setRolePermission` | `POST /api/v1/role-permissions` | ✅ | `SUPER_ADMIN` only (permission `permission.manage`). |
+| `saveSettings` | `PATCH /api/v1/settings` | ✅ | `SUPER_ADMIN` only (permission `settings.manage`). |
+| Soft-delete / restore POS | `DELETE/PATCH /api/v1/points-of-sale/:id` | ✅ | Déjà restreint dans le contrôleur. |
+
+### 5.2 — Mêmes vues que l'admin
+
+Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans restriction de zone.
+
+---
+
+## RÉSUMÉ — Tous les endpoints à créer ou adapter
+
+### P0 — Bloqueurs (auth)
+| # | Endpoint | Type |
+|---|----------|------|
+| 1 | `POST /auth/register` | 🔧 adapter |
+| 2 | `POST /auth/login` | 🔧 adapter |
+| 3 | `POST /auth/logout` | 🔧 adapter |
+| 4 | `GET /auth/me` | 🔧 adapter |
+| 5 | `PATCH /auth/me` | 🔧 adapter |
+| 6 | `DELETE /auth/me` | ❌ créer |
+
+### P1 — Routes publiques (CatalogController)
+| # | Endpoint | Type |
+|---|----------|------|
+| 7 | `GET /catalog/feed` | ❌ créer |
+| 8 | `GET /catalog/pos/:slug` | ❌ créer |
+| 9 | `GET /catalog/pos/:slug/dish/:dishSlug` | ❌ créer |
+| 10 | `GET /catalog/map` | ❌ créer |
+| 11 | `GET /catalog/search` | ❌ créer |
+| 12 | `GET /catalog/qr/:code` | ❌ créer |
+| 13 | `GET /catalog/locate` | ❌ créer |
+| 14 | `GET /catalog/report/:token` | ❌ créer |
+| 15 | `GET /dish-categories` (rendre public) | 🔧 adapter |
+| 16 | `GET /zones` (rendre public, actives seulement) | 🔧 adapter |
+
+### P2 — Espace vendeur
+| # | Endpoint | Type |
+|---|----------|------|
+| 17 | `GET /vendors/me` | ❌ créer |
+| 18 | `PATCH /vendors/me` | ❌ créer |
+| 19 | `GET /points-of-sale/:id/managed` | ❌ créer |
+| 20 | `GET /points-of-sale/:id/stats` (agrégé) | ❌ créer |
+| 21 | `POST /points-of-sale/check-duplicates` | ❌ créer |
+| 22 | `POST /dishes/:id/action` | ❌ créer |
+| 23 | `POST /points-of-sale/:id/repeat-specials` | ❌ créer |
+| 24 | `PATCH /points-of-sale/:id/prices-checked` | ❌ créer |
+| 25 | `PUT /points-of-sale/:id/day-status` | ❌ créer |
+| 26 | `POST /claim-requests/claim-code` | ❌ créer |
+| 27 | `POST /claim-requests/by-code` | ❌ créer |
+| 28 | `POST /claim-requests/by-phone` | ❌ créer |
+| 29 | `GET /claim-requests/mine` | ❌ créer |
+
+### P3 — Espace client (enrichissements)
+| # | Endpoint | Type |
+|---|----------|------|
+| 30 | `GET /favorites/today` | ❌ créer |
+| 31 | `GET /contact-events/mine` | ❌ créer |
+| 32 | `GET /contact-follow-ups/pending` | ❌ créer |
+
+### P4 — Dashboard admin
+| # | Endpoint | Type |
+|---|----------|------|
+| 33 | `GET /admin/dashboard` | ❌ créer |
+| 34 | `GET /admin/pos` (enrichi) | 🔧 adapter |
+| 35 | `GET /points-of-sale/:id/sheet` | ❌ créer |
+| 36 | `POST /points-of-sale/:id/moderate` | ❌ créer |
+| 37 | `GET /admin/vendors` (enrichi) | 🔧 adapter |
+| 38 | `GET /admin/geography` | ❌ créer |
+| 39 | `GET /admin/users` | ❌ créer |
+| 40 | `POST /admin/users` | ❌ créer |
+| 41 | `PATCH /admin/users/:id` | ❌ créer |
+| 42 | `DELETE /admin/users/:id` | ❌ créer |
+| 43 | `PATCH /admin/users/:id/block` | ❌ créer |
+| 44 | `PATCH /admin/users/:id/role` | ❌ créer |
+| 45 | `GET /admin/media` | ❌ créer |
+| 46 | `PATCH /media/:id/review` | ❌ créer |
+| 47 | `PATCH /media/:id/assign` | ❌ créer |
+| 48 | `GET /subscriptions/overview` | ❌ créer |
+
+### CRUDs existants réutilisables directement (avec enrichissements)
+- `GET/POST/DELETE /favorites` → favoris basiques ✅
+- `GET/POST/PATCH/DELETE /role-permissions` → droits (adapter la shape) 🔧
+- `GET /audit-logs` → journal (enrichir avec user fullName) 🔧
+- `GET/POST/PATCH /reports` → signalements (enrichir avec posName) 🔧
+- `GET/PATCH /claim-requests` → demandes (enrichir avec vendor/requester details) 🔧
+- `GET/POST /countries`, `GET/POST /cities`, `GET/POST/PATCH/DELETE /neighborhoods` → géo ✅
+- `GET /zones`, `GET/PATCH /price-grid` → lecture/écriture ✅
+- `POST /vendors/import` → import en masse XLS ✅
+- `GET/POST /stats-share-links` → liens partage ✅
+- `POST /contact-events` → contacts (enrichir logique métier) 🔧
+- `GET/PATCH /contact-follow-ups` → suivis ✅
+- `GET/POST/PATCH /reviews` → avis (enrichir jointures) 🔧
+- `GET /notifications` → notifications ✅
+- `GET/PATCH /settings` → paramètres (adapter format objet) 🔧
+
+---
+
+## Compteur final
+
+| Catégorie | ❌ Créer | 🔧 Adapter | ✅ OK |
+|---|---|---|---|
+| Auth (P0) | 1 | 5 | — |
+| Catalog public (P1) | 8 | 2 | — |
+| Vendeur (P2) | 13 | — | — |
+| Client enrichi (P3) | 3 | — | — |
+| Dashboard admin (P4) | 12 | 2 | — |
+| CRUDs existants | — | 8 | 8 |
+| **Total** | **37** | **17** | **8** |
