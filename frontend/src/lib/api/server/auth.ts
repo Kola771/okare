@@ -25,7 +25,7 @@ function toMe(u: User): Me {
   const zone = db.zones.find((z) => z.id === u.homeZoneId);
   return {
     id: u.id, phoneMasked: maskPhone(u.phone), phoneVerified: !!u.phoneVerifiedAt, email: u.email, fullName: u.fullName,
-    roles: u.roles, homeZoneId: u.homeZoneId, homeZoneName: zone?.name ?? null, budgetMaxXof: u.budgetMaxXof,
+    role: u.role, homeZoneId: u.homeZoneId, homeZoneName: zone?.name ?? null, budgetMaxXof: u.budgetMaxXof,
     notifyFavorites: u.notifyFavorites, askFollowUp: u.askFollowUp, notifyNews: u.notifyNews, createdAt: u.createdAt,
     hasGoogle: !!u.googleSub,
     stats: {
@@ -62,7 +62,7 @@ export async function register(input: { phone: string; password: string }): Prom
     const now = new Date().toISOString();
     const user: User = {
       id: newId(), phone: parsed.data.phone, email: null, googleSub: null, passwordHash: 'mock', fullName: null,
-      avatarMediaId: null, roles: ['CLIENT'], homeZoneId: null, budgetMaxXof: null, notifyFavorites: true,
+      avatarMediaId: null, role: 'CLIENT', homeZoneId: null, budgetMaxXof: null, notifyFavorites: true,
       askFollowUp: true, notifyNews: false, phoneVerifiedAt: null, totpSecret: null, totpEnabledAt: null,
       isBlocked: false, blockedReason: null, lastSeenAt: now, createdAt: now, updatedAt: now, deletedAt: null,
     };
@@ -99,7 +99,7 @@ export async function login(input: { phone: string; password: string }): Promise
 export function loginWithGoogle(): Promise<Me> {
   return simulate(() => {
     hydrate();
-    const user = db.users.find((u) => u.roles.length === 1 && u.roles[0] === 'CLIENT')!;
+    const user = db.users.find((u) => u.role === 'CLIENT')!;
     setSession(user.id);
     return toMe(user);
   });
@@ -196,8 +196,8 @@ export function demoLoginAs(role: DemoRole): Promise<Me | null> {
       return null;
     }
     const user = role === 'CLIENT'
-      ? db.users.find((u) => u.roles.length === 1 && u.roles[0] === 'CLIENT')!
-      : db.users.find((u) => u.roles.includes(role))!;
+      ? db.users.find((u) => u.role === 'CLIENT')!
+      : db.users.find((u) => u.role === role)!;
     setSession(user.id);
     return toMe(user);
   });

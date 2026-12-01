@@ -12,7 +12,7 @@ export interface RequestMeta {
 
 /**
  * Profil du compte connecté — exactement le type `Me` du front (frontend/src/lib/api/dto.ts).
- * `roles` est un tableau d'un seul élément : la base stocke un rôle unique, le front attend un tableau.
+ * Une personne = un rôle : `role` décide de l'espace affiché par le front (client, vendeur, dashboard).
  */
 export interface Me {
   id: string;
@@ -21,7 +21,6 @@ export interface Me {
   email: string | null;
   fullName: string | null;
   role: Role;
-  roles: Role[];
   homeZoneId: string | null;
   homeZoneName: string | null;
   budgetMaxXof: number | null;

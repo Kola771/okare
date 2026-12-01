@@ -225,7 +225,6 @@ export class AuthService {
       email: u.email,
       fullName: u.fullName,
       role: u.role,
-      roles: [u.role],
       homeZoneId: u.homeZoneId,
       homeZoneName: zone?.name ?? null,
       budgetMaxXof: u.budgetMaxXof,

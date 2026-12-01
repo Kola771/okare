@@ -17,9 +17,7 @@ export function ScreensIndex() {
   const router = useRouter();
   const { me, refresh } = useSession();
   const [busy, setBusy] = useState(false);
-  const current: DemoRole = !me ? 'VISITOR'
-    : me.roles.includes('SUPER_ADMIN') ? 'SUPER_ADMIN' : me.roles.includes('ADMIN') ? 'ADMIN'
-    : me.roles.includes('FIELD_AGENT') ? 'FIELD_AGENT' : me.roles.includes('VENDOR') ? 'VENDOR' : 'CLIENT';
+  const current: DemoRole = !me ? 'VISITOR' : me.role;
 
   async function open(s: ScreenEntry) {
     if (s.as && s.as !== current) {

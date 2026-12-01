@@ -155,7 +155,7 @@ export function setDayStatus(posId: string, status: { isClosed: boolean; ranges?
     db.posDayOverrides = db.posDayOverrides.filter((o) => !(o.posId === pos.id && o.businessDate === today));
     if (status) {
       db.posDayOverrides.push({ id: newId(), posId: pos.id, businessDate: today, isClosed: status.isClosed, ranges: status.ranges ?? null,
-        reason: null, source: user.roles.includes('VENDOR') ? 'VENDOR' : 'TEAM', createdById: user.id, createdAt: new Date().toISOString() });
+        reason: null, source: user.role === 'VENDOR' ? 'VENDOR' : 'TEAM', createdById: user.id, createdAt: new Date().toISOString() });
     }
     audit(user, 'pos.day_status', 'PointOfSale', pos.id, null, status);
     persist();

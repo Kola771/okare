@@ -56,15 +56,16 @@ export const PERMISSIONS = Object.keys(DEFAULT_PERMISSIONS) as Permission[];
 /** Table effective rôle → permissions accordées (défauts + lignes RolePermission). */
 export type PermissionTable = Record<Permission, Role[]>;
 
-export function hasPermission(roles: Role[], perm: Permission, table: PermissionTable = DEFAULT_PERMISSIONS): boolean {
-  return roles.some((r) => table[perm].includes(r));
+export function hasPermission(role: Role, perm: Permission, table: PermissionTable = DEFAULT_PERMISSIONS): boolean {
+  return table[perm].includes(role);
 }
 
-export const isTeam = (roles: Role[]) => roles.some((r) => TEAM.includes(r));
+/** Équipe OKARE : agent terrain, admin, super-admin. */
+export const isTeam = (role: Role) => TEAM.includes(role);
 
 export interface ScopeActor {
   id: Uuid;
-  roles: Role[];
+  role: Role;
   /** Zones de l'agent (AgentZone). */
   agentZoneIds: Uuid[];
 }
@@ -76,7 +77,7 @@ export interface ScopePos {
 
 /** ScopeService.assertPos (5.3) : le geste est-il permis sur ce point de vente ? */
 export function canOnPos(actor: ScopeActor, pos: ScopePos, perm: Permission, table: PermissionTable = DEFAULT_PERMISSIONS): boolean {
-  const granted = (role: Role) => table[perm].includes(role) && actor.roles.includes(role);
+  const granted = (role: Role) => actor.role === role && table[perm].includes(role);
   if (granted('SUPER_ADMIN') || granted('ADMIN')) return true;
   if (granted('FIELD_AGENT') && actor.agentZoneIds.includes(pos.zoneId)) return true;
   if (granted('VENDOR') && pos.vendorUserId === actor.id) return true;

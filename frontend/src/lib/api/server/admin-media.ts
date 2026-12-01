@@ -5,6 +5,7 @@
 import 'server-only';
 import { db } from '@/mocks';
 import type { MediaKind, MockMedia } from '@/mocks/media';
+import { isTeam } from '@/shared/permissions';
 import { ApiError, ERR } from '../errors';
 import { assertPos, audit } from './mock/manage';
 import { newId, requireUser, simulate } from './mock/runtime';
@@ -17,7 +18,6 @@ export interface MediaRow {
 }
 export interface MediaLibrary { stats: { published: number; publishedMonth: number; toReview: number; unassigned: number }; items: MediaRow[] }
 
-const isTeamUser = (roles: string[]) => roles.some((r) => r === 'FIELD_AGENT' || r === 'ADMIN' || r === 'SUPER_ADMIN');
 const stateOf = (m: MockMedia): MediaState =>
   m.status === 'REJECTED' ? 'REJECTED' : m.status === 'PROCESSING' ? 'PROCESSING' : m.review === 'PENDING' ? 'TO_REVIEW' : 'PUBLISHED';
 
@@ -100,7 +100,7 @@ export function addPosPhoto(posId: string, kind: 'FACADE' | 'OTHER', dataUrl: st
   return simulate(() => {
     const { pos } = assertPos(posId, 'pos.update');
     const user = requireUser();
-    return storePhoto(pos.id, kind, dataUrl, fileName, user.id, byTeam || isTeamUser(user.roles));
+    return storePhoto(pos.id, kind, dataUrl, fileName, user.id, byTeam || isTeam(user.role));
   });
 }
 

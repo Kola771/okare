@@ -3,7 +3,7 @@
 /** Utilisateurs et rôles — CRUD complet : liste, création, édition, suppression, affectation de rôles, blocage. */
 import { Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { createUser, deleteUser, errorMessage, listUsers, setUserBlocked, setUserRoles, updateUser, type AdminUserRow } from '@/lib/api';
+import { createUser, deleteUser, errorMessage, listUsers, setUserBlocked, setUserRole, updateUser, type AdminUserRow } from '@/lib/api';
 import { btn, PageHead, Pill } from '@/components/admin/AdminParts';
 import { Avatar, Card, Crumbs } from '@/components/admin/Card';
 import { DataTable, FilterChips, type Column } from '@/components/admin/DataTable';
@@ -40,14 +40,14 @@ export function UsersScreen() {
 
   if (list.error) return <ErrorState message={list.error} onRetry={list.reload} />;
   if (list.loading || !list.data) return <LoadingList count={4} className="h-14" />;
-  const rows = list.data.filter((u) => (f === 'all' ? true : f === 'blocked' ? u.blocked : u.roles.includes(f)));
+  const rows = list.data.filter((u) => (f === 'all' ? true : f === 'blocked' ? u.blocked : u.role === f));
   const done = (msg: string) => { toast(msg, 'success'); setManage(null); setFormOpen(false); setEditTarget(null); setDeleteTarget(null); void list.reload(); };
 
   const cols: Column<AdminUserRow>[] = [
     { key: 'n', label: 'Utilisateur', render: (u) => <span className="flex items-center gap-3"><Avatar name={u.name} />
       <span><b className="block">{u.name}</b><span className="text-xs text-ardoise">{u.phone}</span></span></span> },
     { key: 'e', label: 'E-mail', render: (u) => <span className="text-sm text-ardoise">{u.email || '—'}</span> },
-    { key: 'r', label: 'Rôle', render: (u) => { const r = u.roles[0]; return r ? <Pill tone={ROLE_TONE[r]}>{ROLE_FR[r]}</Pill> : <Pill>—</Pill>; } },
+    { key: 'r', label: 'Rôle', render: (u) => { return <Pill tone={ROLE_TONE[u.role]}>{ROLE_FR[u.role]}</Pill>; } },
     { key: 'l', label: 'Connexion', render: (u) => u.login },
     { key: 't', label: '2FA', render: (u) => (u.totp === '—' ? <Pill>—</Pill> : <Pill tone={u.totp === 'Activée' ? 'ok' : 'bad'}>{u.totp}</Pill>) },
     { key: 's', label: 'Périmètre', render: (u) => u.scope },
@@ -55,7 +55,7 @@ export function UsersScreen() {
     { key: 'a', label: '', render: (u) => (
       <span className="flex gap-2">
         <button type="button" className="text-sm font-semibold text-piment underline" onClick={() => { setEditTarget(u); setFormOpen(true); }}>Modifier</button>
-        <button type="button" className="text-sm font-semibold text-piment underline" onClick={() => { setManage(u); setRole(u.roles[0] ?? 'CLIENT'); }}>Rôle</button>
+        <button type="button" className="text-sm font-semibold text-piment underline" onClick={() => { setManage(u); setRole(u.role); }}>Rôle</button>
         <button type="button" className="text-sm font-semibold text-erreur underline" onClick={() => setDeleteTarget(u)}>Supprimer</button>
       </span>
     ) },
@@ -87,7 +87,7 @@ export function UsersScreen() {
           <button type="button" className={btn.secondary} onClick={() => manage && setUserBlocked(manage.id, !manage.blocked, 'Décision de l\'équipe')
             .then(() => done(manage.blocked ? 'Compte débloqué' : 'Compte bloqué')).catch((e) => toast(errorMessage(e), 'error'))}>
             {manage?.blocked ? 'Débloquer le compte' : 'Bloquer le compte'}</button>
-          <button type="button" className={btn.primary} onClick={() => manage && setUserRoles(manage.id, [role]).then(() => done('Rôle mis à jour')).catch((e) => toast(errorMessage(e), 'error'))}>
+          <button type="button" className={btn.primary} onClick={() => manage && setUserRole(manage.id, role).then(() => done('Rôle mis à jour')).catch((e) => toast(errorMessage(e), 'error'))}>
             Enregistrer le rôle</button>
         </div>
       </Sheet>
@@ -131,7 +131,7 @@ function UserFormSheet({ open, onClose, target, onDone }: {
       setName(target.name);
       setPhone(target.phone);
       setEmail(target.email);
-      setRole(target.roles[0] ?? 'CLIENT');
+      setRole(target.role);
     } else {
       setName('');
       setPhone('');
@@ -147,10 +147,10 @@ function UserFormSheet({ open, onClose, target, onDone }: {
     setBusy(true);
     try {
       if (isEdit) {
-        await updateUser(target.id, { fullName: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, roles: [role] });
+        await updateUser(target.id, { fullName: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, role });
         onDone('Utilisateur modifié');
       } else {
-        await createUser({ fullName: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, roles: [role] });
+        await createUser({ fullName: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, role });
         onDone('Utilisateur créé');
       }
     } catch (e) {

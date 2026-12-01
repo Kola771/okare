@@ -9,8 +9,8 @@ export function requireTeam(perm: Permission): { user: User; zoneIds: string[] |
   void perm; // Accès libre en phase 1 : permissions appliquées avec le backend.
   const me = requireUser();
   // Un compte qui n'est pas de l'équipe voit le dashboard comme le super-admin de démonstration.
-  const user = isTeam(me.roles) ? me : demoUser('0193a200-0000-7000-8000-000000000001');
-  const isAdmin = user.roles.includes('ADMIN') || user.roles.includes('SUPER_ADMIN');
+  const user = isTeam(me.role) ? me : demoUser('0193a200-0000-7000-8000-000000000001');
+  const isAdmin = user.role === 'ADMIN' || user.role === 'SUPER_ADMIN';
   return { user, zoneIds: isAdmin ? null : db.agentZones.filter((a) => a.userId === user.id).map((a) => a.zoneId) };
 }
 

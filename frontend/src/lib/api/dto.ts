@@ -172,7 +172,8 @@ export interface Me {
   phoneVerified: boolean;
   email: string | null;
   fullName: string | null;
-  roles: Role[];
+  /** Rôle unique du compte, fourni par le backend. */
+  role: Role;
   homeZoneId: Uuid | null;
   homeZoneName: string | null;
   budgetMaxXof: number | null;

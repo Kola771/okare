@@ -4,22 +4,22 @@
 import 'server-only';
 import { db } from '@/mocks';
 import { maskPhone } from '@/shared/format';
-import { DEFAULT_PERMISSIONS, type Permission } from '@/shared/permissions';
+import { DEFAULT_PERMISSIONS, isTeam, type Permission } from '@/shared/permissions';
 import type { ReportReason, ReportStatus, Role } from '@/shared/enums';
 import { ApiError, ERR } from '../errors';
 import { audit } from './mock/manage';
 import { persist, simulate } from './mock/runtime';
 import { requireTeam, rolePermissionTable } from './mock/team';
 
-export interface AdminUserRow { id: string; name: string; phone: string; email: string; contact: string; roles: Role[]; login: string; totp: string; scope: string; lastSeen: string | null; blocked: boolean }
+export interface AdminUserRow { id: string; name: string; phone: string; email: string; contact: string; role: Role; login: string; totp: string; scope: string; lastSeen: string | null; blocked: boolean }
 
 export function listUsers(): Promise<AdminUserRow[]> {
   return simulate(() => {
     const { user: me } = requireTeam('user.manage');
-    const superAdmin = me.roles.includes('SUPER_ADMIN');
+    const superAdmin = me.role === 'SUPER_ADMIN';
     return db.users.filter((u) => !u.deletedAt).map((u) => {
-      const team = u.roles.some((r) => r === 'FIELD_AGENT' || r === 'ADMIN' || r === 'SUPER_ADMIN');
-      const role = u.roles[0] ?? 'CLIENT';
+      const role = u.role;
+      const team = isTeam(role);
       const zones = role === 'FIELD_AGENT' ? db.agentZones.filter((a) => a.userId === u.id).map((a) => db.zones.find((z) => z.id === a.zoneId)?.name).join(', ') : '';
       const points = role === 'VENDOR' ? db.pointsOfSale.filter((p) => db.vendors.find((v) => v.id === p.vendorId)?.userId === u.id).length : 0;
       let scope = '—';
@@ -27,7 +27,7 @@ export function listUsers(): Promise<AdminUserRow[]> {
       else if (role === 'FIELD_AGENT' && zones) scope = zones;
       else if (role === 'VENDOR' && points) scope = `${points} point${points > 1 ? 's' : ''} de vente`;
       return {
-        id: u.id, name: u.fullName ?? 'Client', roles: u.roles, blocked: u.isBlocked, lastSeen: u.lastSeenAt ?? u.updatedAt,
+        id: u.id, name: u.fullName ?? 'Client', role: u.role, blocked: u.isBlocked, lastSeen: u.lastSeenAt ?? u.updatedAt,
         phone: team || role === 'VENDOR' || superAdmin ? u.phone ?? '' : maskPhone(u.phone),
         email: u.email ?? '',
         contact: u.email ?? (team || role === 'VENDOR' || superAdmin ? u.phone ?? '' : maskPhone(u.phone)),
@@ -51,20 +51,20 @@ export function setUserBlocked(userId: string, blocked: boolean, reason?: string
   });
 }
 
-export function setUserRoles(userId: string, roles: Role[]): Promise<{ ok: true }> {
+export function setUserRole(userId: string, role: Role): Promise<{ ok: true }> {
   return simulate(() => {
     const { user } = requireTeam('role.assign');
     const u = db.users.find((x) => x.id === userId);
     if (!u) throw new ApiError(ERR.NOT_FOUND, 'Utilisateur introuvable.', 404);
-    const before = u.roles;
-    u.roles = roles.length ? roles : ['CLIENT'];
-    audit(user, 'role.assign', 'User', u.id, { roles: before }, { roles: u.roles });
+    const before = u.role;
+    u.role = role;
+    audit(user, 'role.assign', 'User', u.id, { role: before }, { role: u.role });
     persist();
     return { ok: true as const };
   });
 }
 
-export interface CreateUserInput { fullName: string; phone?: string; email?: string; roles: Role[] }
+export interface CreateUserInput { fullName: string; phone?: string; email?: string; role: Role }
 
 export function createUser(input: CreateUserInput): Promise<{ id: string }> {
   return simulate(() => {
@@ -79,19 +79,19 @@ export function createUser(input: CreateUserInput): Promise<{ id: string }> {
     const now = new Date().toISOString();
     db.users.push({
       id, phone: input.phone ?? null, email: input.email ?? null, googleSub: null, passwordHash: null,
-      fullName: input.fullName, avatarMediaId: null, roles: input.roles.length ? input.roles : ['CLIENT'],
+      fullName: input.fullName, avatarMediaId: null, role: input.role,
       homeZoneId: null, budgetMaxXof: null, notifyFavorites: true, askFollowUp: true, notifyNews: false,
       phoneVerifiedAt: null, totpSecret: null, totpEnabledAt: null,
       isBlocked: false, blockedReason: null, lastSeenAt: null,
       createdAt: now, updatedAt: now, deletedAt: null,
     });
-    audit(user, 'user.create', 'User', id, null, { fullName: input.fullName, roles: input.roles });
+    audit(user, 'user.create', 'User', id, null, { fullName: input.fullName, role: input.role });
     persist();
     return { id };
   });
 }
 
-export interface UpdateUserInput { fullName?: string; phone?: string; email?: string; roles?: Role[] }
+export interface UpdateUserInput { fullName?: string; phone?: string; email?: string; role?: Role }
 
 export function updateUser(userId: string, input: UpdateUserInput): Promise<{ ok: true }> {
   return simulate(() => {
@@ -104,13 +104,13 @@ export function updateUser(userId: string, input: UpdateUserInput): Promise<{ ok
     if (input.email && input.email !== u.email && db.users.some((x) => x.email === input.email && !x.deletedAt && x.id !== userId)) {
       throw new ApiError(ERR.CONFLICT, 'Cet e-mail est déjà utilisé.', 409);
     }
-    const before = { fullName: u.fullName, phone: u.phone, email: u.email, roles: u.roles };
+    const before = { fullName: u.fullName, phone: u.phone, email: u.email, role: u.role };
     if (input.fullName !== undefined) u.fullName = input.fullName;
     if (input.phone !== undefined) u.phone = input.phone || null;
     if (input.email !== undefined) u.email = input.email || null;
-    if (input.roles) u.roles = input.roles.length ? input.roles : ['CLIENT'];
+    if (input.role) u.role = input.role;
     u.updatedAt = new Date().toISOString();
-    audit(user, 'user.update', 'User', u.id, before, { fullName: u.fullName, phone: u.phone, email: u.email, roles: u.roles });
+    audit(user, 'user.update', 'User', u.id, before, { fullName: u.fullName, phone: u.phone, email: u.email, role: u.role });
     persist();
     return { ok: true as const };
   });

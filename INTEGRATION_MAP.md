@@ -462,7 +462,7 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 | `updateUser` | `PATCH /api/v1/admin/users/:id` | ❌ | **Créer** : modifier fullName, phone, email, role. |
 | `deleteUser` | `DELETE /api/v1/admin/users/:id` | ❌ | **Créer** : soft-delete. |
 | `setUserBlocked` | `PATCH /api/v1/admin/users/:id/block` | ❌ | **Créer**. |
-| `setUserRoles` | `PATCH /api/v1/admin/users/:id/role` | ❌ | **Créer** (SUPER_ADMIN only). |
+| `setUserRole` | `PATCH /api/v1/admin/users/:id/role` | ❌ | **Créer** (SUPER_ADMIN only). Corps `{ role }` : un seul rôle par personne. |
 
 ---
 
@@ -540,7 +540,7 @@ Le super-admin a toutes les permissions de l'admin, plus :
 
 | Fonction | Endpoint | Statut | Restriction |
 |---|---|---|---|
-| `setUserRoles` | `PATCH /api/v1/admin/users/:id/role` | ❌ | `SUPER_ADMIN` only (permission `role.assign`). |
+| `setUserRole` | `PATCH /api/v1/admin/users/:id/role` | ❌ | `SUPER_ADMIN` only (permission `role.assign`). |
 | `setRolePermission` | `POST /api/v1/role-permissions` | ✅ | `SUPER_ADMIN` only (permission `permission.manage`). |
 | `saveSettings` | `PATCH /api/v1/settings` | ✅ | `SUPER_ADMIN` only (permission `settings.manage`). |
 | Soft-delete / restore POS | `DELETE/PATCH /api/v1/points-of-sale/:id` | ✅ | Déjà restreint dans le contrôleur. |

@@ -2,14 +2,17 @@
 
 /**
  * En-tête desktop (≥ 1024 px, coquille D1 à D8) : logo, zone, recherche « Chercher », liens,
- * puis « Se connecter » / « Créer un compte » ou avatar.
+ * puis l'icône de connexion (visiteur) ou l'avatar. Le 3e lien dépend du rôle du compte (venu du backend) :
+ * vendeur → espace vendeur, équipe → dashboard, client ou visiteur → « Tu vends à manger ? ».
  */
-import { Search } from 'lucide-react';
+import { LayoutDashboard, LogIn, Search, Store } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useSession } from '@/components/providers/SessionProvider';
 import { Logo } from '@/components/ui/Logo';
+import { isTeam } from '@/shared/permissions';
+import { ROLE_LABEL } from '@/shared/roles';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { ZoneButton } from './ZonePicker';
 
@@ -48,21 +51,29 @@ export function DesktopHeader() {
       <nav aria-label="Principal" className="ml-auto flex items-center gap-0.5">
         {link('/', 'Accueil et carte', path === '/' || path.startsWith('/search'))}
         {link('/favorites', 'Favoris', path.startsWith('/favorites'))}
-        {link('/seller', 'Tu vends à manger ?', false, true)}
+        {me?.role === 'VENDOR' ? (
+          <Link href="/seller" className="ml-1 flex min-h-11 items-center gap-2 rounded-[14px] bg-feuille-soft px-3.5 text-sm font-bold text-feuille-ink no-underline">
+            <Store size={18} />Mon espace vendeur
+          </Link>
+        ) : me && isTeam(me.role) ? (
+          <Link href="/dashboard" className="ml-1 flex min-h-11 items-center gap-2 rounded-[14px] bg-piment-soft px-3.5 text-sm font-bold text-piment no-underline">
+            <LayoutDashboard size={18} />Dashboard
+          </Link>
+        ) : (
+          link('/account/claim', 'Tu vends à manger ?', path.startsWith('/account/claim'), true)
+        )}
       </nav>
       <ThemeToggle />
       {me ? (
-        <Link href="/account" aria-label="Mon compte"
+        <Link href="/account" aria-label={`Mon compte (${ROLE_LABEL[me.role]})`} title={`${me.fullName ?? 'Mon compte'} · ${ROLE_LABEL[me.role]}`}
           className="flex h-11 w-11 items-center justify-center rounded-full bg-piment-pale text-sm font-extrabold text-piment-ink no-underline">
           {initials(me.fullName)}
         </Link>
       ) : (
-        <div className="flex items-center gap-2">
-          <Link href="/login" className="flex min-h-11 items-center px-3.5 text-sm font-semibold text-charbon no-underline">Se connecter</Link>
-          <Link href="/login?signup=1" className="flex min-h-11 items-center rounded-[14px] bg-inverse px-[18px] text-sm font-bold text-on-inverse no-underline hover:text-on-inverse">
-            Créer un compte
-          </Link>
-        </div>
+        <Link href="/login" aria-label="Se connecter" title="Se connecter"
+          className="flex h-11 w-11 items-center justify-center rounded-full bg-inverse text-on-inverse no-underline hover:text-on-inverse">
+          <LogIn size={20} />
+        </Link>
       )}
     </header>
   );

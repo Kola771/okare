@@ -99,7 +99,7 @@ export function RolesScreen() {
   const displayDesc = isCustom ? (selectedCustom?.desc ?? '') : ROLE_INFO[selectedSystem!].desc;
   const displayScope = isCustom ? (selectedCustom?.scope ?? 'ses zones') : ROLE_INFO[selectedSystem!].scope;
   const displayStatus: RoleStatus = isCustom ? (selectedCustom?.status ?? 'active') : 'active';
-  const count = selectedSystem ? users.data?.filter((u) => u.roles.includes(selectedSystem)).length : 0;
+  const count = selectedSystem ? users.data?.filter((u) => u.role === selectedSystem).length : 0;
 
   async function saveSystem() {
     if (!selectedSystem) return;

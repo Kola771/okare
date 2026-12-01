@@ -55,8 +55,8 @@ function Sidebar({ me }: { me: Me }) {
           </Link>
         ))}
         <div className="mx-2 my-1.5 h-px bg-trait" />
-        <Link href={me.roles.includes('VENDOR') ? '/seller' : '/account/claim'} className="flex min-h-[46px] items-center gap-3 rounded-xl px-3.5 text-sm text-charbon no-underline">
-          <Store size={18} />{me.roles.includes('VENDOR') ? 'Espace vendeur' : 'Je suis vendeur'}
+        <Link href={me.role === 'VENDOR' ? '/seller' : '/account/claim'} className="flex min-h-[46px] items-center gap-3 rounded-xl px-3.5 text-sm text-charbon no-underline">
+          <Store size={18} />{me.role === 'VENDOR' ? 'Espace vendeur' : 'Je suis vendeur'}
         </Link>
         <button type="button" onClick={async () => { await logout(); router.push('/login'); }}
           className="flex min-h-[46px] items-center gap-3 rounded-xl px-3.5 text-left text-sm text-ardoise">

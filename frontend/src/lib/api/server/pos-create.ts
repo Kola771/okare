@@ -9,6 +9,7 @@ import { db } from '@/mocks';
 import { slugify } from '@/shared/format';
 import type { PosType } from '@/shared/enums';
 import type { OpeningHours } from '@/shared/types';
+import { isTeam } from '@/shared/permissions';
 import { ApiError, ERR } from '../errors';
 import { audit } from './mock/manage';
 import { newId, persist, requireUser, simulate } from './mock/runtime';
@@ -68,7 +69,7 @@ export function createPos(input: NewPosInput): Promise<{ id: string; slug: strin
     let vendor = input.vendorId ? db.vendors.find((v) => v.id === input.vendorId) : db.vendors.find((v) => v.userId === user.id);
     if (!vendor) {
       vendor = { id: newId(), displayName: input.name.trim(), contactName: input.contactName || null, contactPhone: input.contactPhone,
-        email: null, userId: user.roles.some((r) => r === 'FIELD_AGENT' || r === 'ADMIN' || r === 'SUPER_ADMIN') ? null : user.id,
+        email: null, userId: isTeam(user.role) ? null : user.id,
         followedById: null, notes: null, mainPosId: null, mainPosComputedAt: null, firstPublishedAt: null, subscriptionNoticeAt: null,
         subscriptionRequiredFrom: null, createdById: user.id, createdAt: now, updatedAt: now, deletedAt: null };
       db.vendors.push(vendor);
@@ -96,12 +97,12 @@ export function createPos(input: NewPosInput): Promise<{ id: string; slug: strin
       createdAt: now, updatedAt: now, deletedAt: null,
     });
     // Photos facultatives : envoyées par l'équipe → publiées ; par le vendeur → relues avant publication.
-    const trusted = !!input.byTeam || user.roles.some((r) => r === 'FIELD_AGENT' || r === 'ADMIN' || r === 'SUPER_ADMIN');
+    const trusted = !!input.byTeam || isTeam(user.role);
     if (input.facadePhoto) storePhoto(id, 'FACADE', input.facadePhoto, `facade-${slug}.jpg`, user.id, trusted);
     (input.otherPhotos ?? []).slice(0, 5).forEach((p, i) => storePhoto(id, 'OTHER', p, `${slug}-${i + 1}.jpg`, user.id, trusted));
     vendor.firstPublishedAt ??= now;
     vendor.mainPosId ??= id;
-    if (vendor.userId === user.id && !user.roles.includes('VENDOR')) user.roles = [...user.roles, 'VENDOR'];
+    if (vendor.userId === user.id && user.role === 'CLIENT') user.role = 'VENDOR';
     audit(user, 'pos.create', 'PointOfSale', id, null, { name: input.name, zone: zone.name });
     persist();
     return { id, slug };

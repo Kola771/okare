@@ -4,9 +4,10 @@
  * Coquille « admin template » (VD1–VD9, DB1–DB12) : barre latérale à sections, en-tête (recherche, sélecteur,
  * notifications, avatar), fond gris clair. Sous 1024 px : titre en haut et barre de navigation en bas (mobile d'abord).
  */
-import { Bell, Search, type LucideIcon } from 'lucide-react';
+import { Bell, LogOut, Search, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { useSession } from '@/components/providers/SessionProvider';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 
 export interface NavItem {
@@ -42,6 +43,9 @@ const isActive = (path: string, it: NavItem) => {
 
 export function AdminShell({ tag, sections, mobileNav, aside, headerExtra, user, searchPlaceholder, children }: Props) {
   const path = usePathname();
+  const router = useRouter();
+  const { logout } = useSession();
+  const signOut = async () => { await logout(); router.push('/login'); };
   return (
     <div className="bg-motif flex min-h-dvh">
       <nav aria-label={`Menu ${tag.toLowerCase()}`}
@@ -68,6 +72,10 @@ export function AdminShell({ tag, sections, mobileNav, aside, headerExtra, user,
         <div className="mt-auto flex flex-col gap-2">
           <ThemeToggle className="self-start" />
           {aside && <div className="rounded-[14px] bg-argile p-3.5 text-xs leading-normal text-ardoise">{aside}</div>}
+          <button type="button" onClick={signOut}
+            className="flex min-h-[42px] items-center gap-3 rounded-[10px] px-2.5 text-sm font-medium text-charbon hover:bg-argile">
+            <LogOut size={18} />Me déconnecter
+          </button>
         </div>
       </nav>
       <div className="flex min-w-0 flex-1 flex-col pb-[76px] lg:pb-0">
@@ -87,6 +95,10 @@ export function AdminShell({ tag, sections, mobileNav, aside, headerExtra, user,
             <span className="flex h-10 w-10 items-center justify-center rounded-full bg-piment-pale text-[15px] font-extrabold text-piment-ink">{user.initials}</span>
             <div className="text-[13px]"><div className="font-bold">{user.name}</div><div className="text-ardoise">{user.role}</div></div>
           </div>
+          <button type="button" onClick={signOut} aria-label="Me déconnecter" title="Me déconnecter"
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-trait text-ardoise hover:text-charbon">
+            <LogOut size={18} />
+          </button>
         </header>
         <main className="flex flex-1 flex-col gap-5 px-5 py-5 lg:px-7 lg:pb-8 lg:pt-6">{children}</main>
       </div>

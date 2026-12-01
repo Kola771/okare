@@ -10,7 +10,7 @@ import { demoUser, newId, requireUser } from './runtime';
 import { openStatusOf } from './views';
 
 export function actorScope(user: User) {
-  return { id: user.id, roles: user.roles, agentZoneIds: db.agentZones.filter((a) => a.userId === user.id).map((a) => a.zoneId) };
+  return { id: user.id, role: user.role, agentZoneIds: db.agentZones.filter((a) => a.userId === user.id).map((a) => a.zoneId) };
 }
 
 /** ScopeService.assertPos : 404 si le point n'existe pas, 403 hors périmètre. */
@@ -74,7 +74,7 @@ export function managedPos(pos: PointOfSale, now: Date): ManagedPos {
 /** Écrit une ligne du journal d'audit (17) et marque l'auteur de la modification. */
 export function audit(user: User, action: string, entityType: string, entityId: string, before: unknown, after: unknown) {
   db.auditLogs.unshift({
-    id: newId(), actorId: user.id, actorRole: user.roles[user.roles.length - 1] ?? null, action, entityType, entityId,
+    id: newId(), actorId: user.id, actorRole: user.role, action, entityType, entityId,
     before: before ?? null, after: after ?? null, ipHash: null, createdAt: new Date().toISOString(),
   });
 }
