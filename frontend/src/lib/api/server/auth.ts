@@ -1,6 +1,11 @@
 /**
  * Authentification et compte — POST /auth/register · /auth/login · GET /auth/google · POST /auth/logout ·
- * POST /auth/forgot · GET/PATCH/DELETE /me.
+ * POST /auth/forgot-password · GET/PATCH/DELETE /auth/me.
+ *
+ * Phase 3 : si OKARE_API_URL est défini, ces fonctions appellent l'API NestJS (le JWT est gardé en cookie
+ * httpOnly `okare_token`). Sinon elles restent sur les données fictives. Les entrées sont validées ici avec
+ * les schémas zod partagés (messages par champ, téléphone normalisé en E.164) avant l'envoi à l'API.
+ * loginWithGoogle et demoLoginAs restent simulés (OAuth Google : phase 2).
  */
 import 'server-only';
 import { db, DEMO_PASSWORD } from '@/mocks';
@@ -10,7 +15,8 @@ import type { User } from '@/shared/types';
 import { maskPhone } from '@/shared/format';
 import type { Me } from '../dto';
 import { ApiError, ERR } from '../errors';
-import { currentUser, hydrate, newId, persist, requireUser, setSession, simulate } from './mock/runtime';
+import { api, apiEnabled, setToken } from './http';
+import { callContext, currentUser, hydrate, newId, persist, requireUser, setSession, simulate } from './mock/runtime';
 
 /** Mots de passe des comptes créés pendant la démo (jamais persistés en clair en production). */
 const passwords = new Map<string, string>();
@@ -35,7 +41,17 @@ function validationError(issues: { message: string; path: PropertyKey[] }[]): Ap
   return new ApiError(ERR.VALIDATION, issues[0]?.message ?? 'Formulaire invalide.', 400, details);
 }
 
-export function register(input: { phone: string; password: string }): Promise<Me> {
+/** Réponse de POST /auth/login et /auth/register. */
+interface AuthResult { token: string; me: Me }
+
+export async function register(input: { phone: string; password: string }): Promise<Me> {
+  if (apiEnabled()) {
+    const parsed = registerSchema.safeParse(input);
+    if (!parsed.success) throw validationError(parsed.error.issues);
+    const { token, me } = await api<AuthResult>('/auth/register', { method: 'POST', body: parsed.data, auth: false });
+    setToken(token);
+    return me;
+  }
   return simulate(() => {
     hydrate();
     const parsed = registerSchema.safeParse(input);
@@ -58,7 +74,14 @@ export function register(input: { phone: string; password: string }): Promise<Me
   });
 }
 
-export function login(input: { phone: string; password: string }): Promise<Me> {
+export async function login(input: { phone: string; password: string }): Promise<Me> {
+  if (apiEnabled()) {
+    const parsed = loginSchema.safeParse(input);
+    if (!parsed.success) throw validationError(parsed.error.issues);
+    const { token, me } = await api<AuthResult>('/auth/login', { method: 'POST', body: parsed.data, auth: false });
+    setToken(token);
+    return me;
+  }
   return simulate(() => {
     hydrate();
     const parsed = loginSchema.safeParse(input);
@@ -82,11 +105,25 @@ export function loginWithGoogle(): Promise<Me> {
   });
 }
 
-export const logout = () => simulate(() => setSession(null));
+export async function logout(): Promise<void> {
+  if (apiEnabled()) {
+    // Révoque la session côté API ; le cookie est effacé même si l'API ne répond pas ou si le jeton a expiré.
+    if (callContext().token) await api('/auth/logout', { method: 'POST' }).catch(() => undefined);
+    setToken(null);
+    return;
+  }
+  return simulate(() => setSession(null));
+}
 
-export function forgotPassword(phone: string): Promise<{ ok: true }> {
+export async function forgotPassword(phone: string): Promise<{ ok: true }> {
+  const parsed = registerSchema.shape.phone.safeParse(phone);
+  if (apiEnabled()) {
+    if (!parsed.success) throw new ApiError(ERR.VALIDATION, 'Numéro invalide : 10 chiffres commençant par 01.', 400);
+    await api('/auth/forgot-password', { method: 'POST', body: { phone: parsed.data }, auth: false });
+    return { ok: true as const };
+  }
   return simulate(() => {
-    if (!registerSchema.shape.phone.safeParse(phone).success) {
+    if (!parsed.success) {
       throw new ApiError(ERR.VALIDATION, 'Numéro invalide : 10 chiffres commençant par 01.', 400);
     }
     return { ok: true as const };
@@ -94,7 +131,20 @@ export function forgotPassword(phone: string): Promise<{ ok: true }> {
 }
 
 /** Compte connecté, ou null (visiteur). */
-export function getMe(): Promise<Me | null> {
+export async function getMe(): Promise<Me | null> {
+  if (apiEnabled()) {
+    if (!callContext().token) return null;
+    try {
+      return await api<Me>('/auth/me');
+    } catch (e) {
+      // Jeton expiré, session révoquée ou compte supprimé/bloqué : on redevient visiteur.
+      if (e instanceof ApiError && e.status === 401) {
+        setToken(null);
+        return null;
+      }
+      throw e;
+    }
+  }
   return simulate(() => {
     hydrate();
     const u = currentUser();
@@ -102,7 +152,12 @@ export function getMe(): Promise<Me | null> {
   });
 }
 
-export function updateMe(input: ProfileInput): Promise<Me> {
+export async function updateMe(input: ProfileInput): Promise<Me> {
+  if (apiEnabled()) {
+    const parsed = profileSchema.safeParse(input);
+    if (!parsed.success) throw validationError(parsed.error.issues);
+    return api<Me>('/auth/me', { method: 'PATCH', body: parsed.data });
+  }
   return simulate(() => {
     const u = requireUser();
     const parsed = profileSchema.safeParse(input);
@@ -113,7 +168,12 @@ export function updateMe(input: ProfileInput): Promise<Me> {
   });
 }
 
-export function deleteMe(): Promise<{ ok: true }> {
+export async function deleteMe(): Promise<{ ok: true }> {
+  if (apiEnabled()) {
+    await api('/auth/me', { method: 'DELETE' });
+    setToken(null);
+    return { ok: true as const };
+  }
   return simulate(() => {
     const u = requireUser();
     Object.assign(u, { deletedAt: new Date().toISOString(), phone: null, email: null });

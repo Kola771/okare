@@ -21,9 +21,16 @@ export const SESSION_COOKIE = 'okare_session';
 export const NOW_COOKIE = 'okare_mock_now';
 export const ERROR_COOKIE = 'okare_mock_error';
 export const DEVICE_COOKIE = 'okare_device';
+/** JWT de l'API NestJS (phase 3), gardé en cookie httpOnly : jamais lisible par le JavaScript du navigateur. */
+export const TOKEN_COOKIE = 'okare_token';
 
 export interface CallContext {
   sessionId: string | null;
+  /** JWT de l'API (cookie okare_token), transmis en `Authorization: Bearer` par `server/http.ts`. */
+  token: string | null;
+  /** IP du client (X-Forwarded-For), transmise à l'API pour la limite de débit et les sessions. */
+  clientIp: string | null;
+  userAgent: string | null;
   now: string | null;
   mockError: boolean;
   deviceId: string;
@@ -34,8 +41,13 @@ export interface CallContext {
 export const context = new AsyncLocalStorage<CallContext>();
 
 function ctx(): CallContext {
-  return context.getStore() ?? { sessionId: null, now: null, mockError: false, deviceId: 'server', writes: [] };
+  return context.getStore() ?? {
+    sessionId: null, token: null, clientIp: null, userAgent: null, now: null, mockError: false, deviceId: 'server', writes: [],
+  };
 }
+
+/** Contexte de l'appel en cours (cookies lus par l'action `rpc`). */
+export const callContext = ctx;
 
 /** Heure courante (ou horloge fixe de test). */
 export function mockNow(): Date {

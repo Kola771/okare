@@ -5,9 +5,9 @@
  * par cette Server Action. Les données fictives restent sur le serveur (spec 0ter.4).
  * Les erreurs métier sont renvoyées sous forme { error } (en production, Next masque les messages des exceptions).
  */
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { ApiError, ERR } from './errors';
-import { context, DEVICE_COOKIE, ERROR_COOKIE, NOW_COOKIE, SESSION_COOKIE, type CallContext } from './server/mock/runtime';
+import { context, DEVICE_COOKIE, ERROR_COOKIE, NOW_COOKIE, SESSION_COOKIE, TOKEN_COOKIE, type CallContext } from './server/mock/runtime';
 import { registry } from './server/registry';
 
 /** Pas d'export de type ici : un fichier 'use server' ne doit exporter que des fonctions (Turbopack). */
@@ -18,9 +18,12 @@ const YEAR = 365 * 86_400;
 export async function rpc(name: string, args: unknown[]): Promise<RpcResult> {
   const fn = (registry as Record<string, unknown>)[name];
   if (typeof fn !== 'function') return { error: { code: ERR.NOT_FOUND, message: 'Fonction inconnue.', status: 404 } };
-  const jar = await cookies();
+  const [jar, hdrs] = await Promise.all([cookies(), headers()]);
   const ctx: CallContext = {
     sessionId: jar.get(SESSION_COOKIE)?.value ?? null,
+    token: jar.get(TOKEN_COOKIE)?.value ?? null,
+    clientIp: hdrs.get('x-forwarded-for')?.split(',')[0]?.trim() || hdrs.get('x-real-ip') || null,
+    userAgent: hdrs.get('user-agent'),
     now: jar.get(NOW_COOKIE)?.value ?? null,
     mockError: jar.get(ERROR_COOKIE)?.value === '1',
     deviceId: jar.get(DEVICE_COOKIE)?.value ?? 'inconnu',

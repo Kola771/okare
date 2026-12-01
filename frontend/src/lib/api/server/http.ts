@@ -1,0 +1,119 @@
+/**
+ * Client HTTP de l'API NestJS (phase 3), **côté serveur Next uniquement** (BFF).
+ *
+ * - L'URL de l'API vient de `OKARE_API_URL` (ex. http://localhost:4001/api/v1). Sans cette variable,
+ *   les modules restent sur les données fictives : le front fonctionne sans backend lancé.
+ * - Le JWT est lu dans le cookie httpOnly `okare_token` (via le contexte de l'action `rpc`) et envoyé
+ *   en `Authorization: Bearer`. Le navigateur ne voit jamais le jeton.
+ * - Les erreurs de l'API `{ code, message, details }` deviennent des `ApiError` avec les codes du front.
+ */
+import 'server-only';
+import { ApiError, ERR } from '../errors';
+import { callContext, TOKEN_COOKIE } from './mock/runtime';
+
+const BASE = process.env.OKARE_API_URL?.replace(/\/+$/, '') ?? '';
+const TIMEOUT_MS = 15_000;
+
+/** Vrai si le front doit appeler l'API réelle plutôt que les données fictives. */
+export const apiEnabled = (): boolean => BASE !== '';
+
+/** Codes de l'API (NestJS) → codes de l'interface (errors.ts). */
+const CODE_MAP: Record<string, string> = {
+  VALIDATION_ERROR: ERR.VALIDATION,
+  BAD_REQUEST: ERR.VALIDATION,
+  UNAUTHORIZED: ERR.UNAUTHENTICATED,
+  FORBIDDEN: ERR.FORBIDDEN,
+  NOT_FOUND: ERR.NOT_FOUND,
+  CONFLICT: ERR.CONFLICT,
+  INTERNAL_ERROR: ERR.SERVER,
+};
+
+const DEFAULT_MESSAGES: Record<number, string> = {
+  401: 'Connecte-toi pour continuer.',
+  403: 'Accès refusé.',
+  404: 'Introuvable.',
+  429: 'Trop de tentatives. Patiente une minute puis réessaie.',
+};
+
+interface ApiErrorBody {
+  code?: string;
+  message?: string | string[];
+  details?: unknown;
+}
+
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+
+export interface ApiRequest {
+  method?: Method;
+  body?: unknown;
+  query?: Record<string, string | number | boolean | null | undefined>;
+  /** false : n'envoie pas le jeton (routes publiques). Défaut : envoyé s'il existe. */
+  auth?: boolean;
+}
+
+/** Appelle `path` (relatif à /api/v1) et renvoie le JSON, ou lève une `ApiError`. */
+export async function api<T>(path: string, req: ApiRequest = {}): Promise<T> {
+  if (!apiEnabled()) throw new ApiError(ERR.SERVER, 'API non configurée (OKARE_API_URL).', 500);
+  const ctx = callContext();
+
+  const url = new URL(BASE + (path.startsWith('/') ? path : `/${path}`));
+  for (const [k, v] of Object.entries(req.query ?? {})) {
+    if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
+  }
+
+  const headers: Record<string, string> = { accept: 'application/json' };
+  if (req.body !== undefined) headers['content-type'] = 'application/json';
+  if (req.auth !== false && ctx.token) headers.authorization = `Bearer ${ctx.token}`;
+  if (ctx.deviceId) headers['x-okare-device'] = ctx.deviceId;
+  if (ctx.clientIp) headers['x-forwarded-for'] = ctx.clientIp;
+  if (ctx.userAgent) headers['user-agent'] = ctx.userAgent;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: req.method ?? 'GET',
+      headers,
+      body: req.body === undefined ? undefined : JSON.stringify(req.body),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (e) {
+    console.error(`[api] ${req.method ?? 'GET'} ${path}`, e);
+    throw new ApiError(ERR.SERVER, 'Le serveur ne répond pas. Réessaie dans un instant.', 503);
+  }
+
+  const text = await res.text();
+  const json: unknown = text ? safeJson(text) : null;
+
+  if (!res.ok) {
+    const b = (json ?? {}) as ApiErrorBody;
+    const code = (b.code && (CODE_MAP[b.code] ?? b.code)) || statusCode(res.status);
+    const msg = Array.isArray(b.message) ? b.message[0] : b.message;
+    throw new ApiError(code, msg || DEFAULT_MESSAGES[res.status] || 'Une erreur est survenue. Réessaie dans un instant.', res.status, b.details);
+  }
+  return json as T;
+}
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function statusCode(status: number): string {
+  if (status === 400) return ERR.VALIDATION;
+  if (status === 401) return ERR.UNAUTHENTICATED;
+  if (status === 403) return ERR.FORBIDDEN;
+  if (status === 404) return ERR.NOT_FOUND;
+  if (status === 409) return ERR.CONFLICT;
+  return ERR.SERVER;
+}
+
+/** Enregistre (ou efface avec null) le JWT : écrit dans le cookie httpOnly à la fin de l'action `rpc`. */
+export function setToken(token: string | null): void {
+  const c = callContext();
+  c.token = token;
+  c.writes.push({ name: TOKEN_COOKIE, value: token });
+}
