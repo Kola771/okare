@@ -47,11 +47,14 @@
 **Backend** :
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getFeed` | `GET /api/v1/catalog/feed?zoneId=&lat=&lng=&budget=&openNow=&moment=&limit=&cursor=` | ❌ | **Créer un `CatalogController`** : requête complexe (tri visibilité, promotions, distance, horaires, plats du jour). C'est le moteur principal du client. Retourne `FeedPage { items: FeedItem[], total, nextCursor }`. |
-| `getDishCategories` | `GET /api/v1/dish-categories` | 🔧 | Existe mais protégé par `@Roles(ADMIN)`. **Rendre public** (sans auth). Ne retourner que `isActive = true`. |
+| `getFeed` | `GET /api/v1/catalog/feed?zoneId=&lat=&lng=&budgetMin=&budgetMax=&openNow=&moment=&categoryId=&type=&q=&bbox=&limit=&cursor=` | ✅ | Fait : `backend/src/catalog/` (`CatalogController` + `CatalogService`). Retourne `FeedPage { items: FeedItem[], total, nextCursor }`. |
+| `getDishCategories` | `GET /api/v1/dish-categories` | ✅ | Fait : public, ne retourne que `isActive = true`. |
 
 **Adaptations** :
 - Le `FeedItem` est une vue calculée (POS + plat du jour + distance + statut d'ouverture + classe de visibilité). Ce n'est pas un CRUD — c'est une **requête composée** avec jointures POS/dishes/dailySpecials/zones + calcul de distance + tri.
+- Les règles pures (`time`, `open-status`, `visibility`) sont copiées de `frontend/src/shared/` dans `backend/src/catalog/rules/` : **garder les deux copies alignées**.
+- Le centre d'une zone (position par défaut du client) est calculé depuis `boundaryGeoJson` ; sans contour, pas de distance ni de « points proches ».
+- Frontend : `getFeed` et `getDishCategories` appellent l'API quand `OKARE_API_URL` est défini (ex. `http://localhost:4001/api/v1`), sinon les mocks. ⚠️ Tant que `getZones` (2.3 / #16) lit les mocks, la `zoneId` envoyée n'existe pas en base → l'accueil reste vide en mode backend.
 
 ---
 
@@ -566,7 +569,7 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 ### P1 — Routes publiques (CatalogController)
 | # | Endpoint | Type |
 |---|----------|------|
-| 7 | `GET /catalog/feed` | ❌ créer |
+| 7 | `GET /catalog/feed` | ✅ fait |
 | 8 | `GET /catalog/pos/:slug` | ❌ créer |
 | 9 | `GET /catalog/pos/:slug/dish/:dishSlug` | ❌ créer |
 | 10 | `GET /catalog/map` | ❌ créer |
@@ -574,7 +577,7 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 | 12 | `GET /catalog/qr/:code` | ❌ créer |
 | 13 | `GET /catalog/locate` | ❌ créer |
 | 14 | `GET /catalog/report/:token` | ❌ créer |
-| 15 | `GET /dish-categories` (rendre public) | 🔧 adapter |
+| 15 | `GET /dish-categories` (rendre public) | ✅ fait |
 | 16 | `GET /zones` (rendre public, actives seulement) | 🔧 adapter |
 
 ### P2 — Espace vendeur

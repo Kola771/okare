@@ -12,6 +12,7 @@ import { ApiError, ERR } from '../errors';
 import { coverOf } from './admin-media';
 import { computeFeed } from './mock/feed';
 import { deviceId, hydrate, mockNow, simulate } from './mock/runtime';
+import { apiGet, backendEnabled } from './http';
 import { businessDate } from '@/shared/time';
 import { dishCard, distanceM, findPosBySlug, posSummary, publicPointOf, ratingOf, visibleDishes } from './mock/views';
 
@@ -42,7 +43,9 @@ export function locate(lat: number, lng: number): Promise<{ zoneId: string; zone
   });
 }
 
+/** GET /dish-categories — catégories actives (public). */
 export function getDishCategories(): Promise<DishCategory[]> {
+  if (backendEnabled()) return apiGet<DishCategory[]>('/dish-categories');
   return simulate(() => db.dishCategories.filter((c) => c.isActive));
 }
 
@@ -55,7 +58,11 @@ function paginate(query: FeedQuery): FeedPage {
   return { items, total: all.length, nextCursor: start + size < all.length ? String(start + size) : null };
 }
 
-export const getFeed = (query: FeedQuery) => simulate(() => paginate(query));
+/** GET /catalog/feed — fil de l'accueil (1.1). */
+export function getFeed(query: FeedQuery): Promise<FeedPage> {
+  if (backendEnabled()) return apiGet<FeedPage>('/catalog/feed', { ...query });
+  return simulate(() => paginate(query));
+}
 
 export const search = (query: FeedQuery & { q: string }) => simulate(() => paginate(query));
 

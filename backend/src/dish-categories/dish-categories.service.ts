@@ -27,10 +27,14 @@ export class DishCategoriesService {
     private readonly repo: Repository<DishCategory>,
   ) {}
 
-  /** Retourne toutes les catégories de plats triées par sortOrder puis nom. */
-  async findAll(): Promise<DishCategory[]> {
+  /**
+   * Retourne les catégories de plats triées par sortOrder puis nom.
+   * Par défaut seulement les actives (filtres de l'accueil client, formulaire de plat).
+   */
+  async findAll(activeOnly = true): Promise<DishCategory[]> {
     try {
       return await this.repo.find({
+        where: activeOnly ? { isActive: true } : {},
         order: { sortOrder: 'ASC', name: 'ASC' },
       });
     } catch (error) {

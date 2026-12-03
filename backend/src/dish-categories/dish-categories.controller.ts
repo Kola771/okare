@@ -21,7 +21,7 @@ import { Role } from '@/entities/user.entity';
 /**
  * CRUD Catégories de plats — /api/v1/dish-categories
  *
- * GET    /              → liste toutes les catégories (public — tout le monde voit le menu)
+ * GET    /              → liste les catégories actives (public, sans connexion — accueil client)
  * GET    /:id           → détail d'une catégorie (public)
  * POST   /              → créer une catégorie (ADMIN, SUPER_ADMIN)
  * PATCH  /:id           → modifier une catégorie (ADMIN, SUPER_ADMIN)
@@ -31,7 +31,7 @@ import { Role } from '@/entities/user.entity';
 export class DishCategoriesController {
   constructor(private readonly dishCategoriesService: DishCategoriesService) {}
 
-  /** Liste toutes les catégories de plats triées par ordre puis nom. Public. Cache 5 min. */
+  /** Liste les catégories de plats actives (isActive = true), triées par ordre puis nom. Public. Cache 5 min. */
   @Get()
   @UseInterceptors(CacheInterceptor)
   @CacheTTL(300000)

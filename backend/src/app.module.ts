@@ -46,6 +46,7 @@ import { SubscriptionLaunchesModule } from './subscription-launches/subscription
 import { VendorNoticesModule } from './vendor-notices/vendor-notices.module';
 import { RolePermissionsModule } from './role-permissions/role-permissions.module';
 import { SessionsModule } from './sessions/sessions.module';
+import { CatalogModule } from './catalog/catalog.module';
 
 @Module({
   imports: [
@@ -93,6 +94,7 @@ import { SessionsModule } from './sessions/sessions.module';
     VendorNoticesModule,
     RolePermissionsModule,
     SessionsModule,
+    CatalogModule,
   ],
   providers: [
     {

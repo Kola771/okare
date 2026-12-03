@@ -1,0 +1,60 @@
+/**
+ * Vues publiques du catalogue — même forme que `frontend/src/lib/api/dto.ts`
+ * (FeedItem, FeedPage, PosSummary, DishCard). Toute modification doit être faite des deux côtés.
+ */
+import type { OpenStatus } from './rules/open-status';
+import type { VisibilityClass } from './rules/visibility';
+import type { MealMoment } from '@/entities/dish.entity';
+import type { PosType } from '@/entities/point-of-sale.entity';
+
+export interface GeoPoint {
+  lat: number;
+  lng: number;
+}
+
+export interface DishCard {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  priceXof: number;
+  moment: MealMoment;
+  categoryId: string | null;
+  isSpecial: boolean;
+  isSoldOut: boolean;
+  imageUrl: string | null;
+  illustrationKey: string | null;
+}
+
+export interface PosSummary {
+  id: string;
+  slug: string;
+  name: string;
+  type: PosType;
+  zoneName: string;
+  neighborhoodName: string | null;
+  distanceM: number | null;
+  openStatus: OpenStatus;
+  servesOnSite: boolean;
+  servesTakeaway: boolean;
+  delivers: boolean;
+  acceptsCash: boolean;
+  acceptsMomo: boolean;
+  hasPublicPlace: boolean;
+}
+
+export interface FeedItem {
+  pos: PosSummary;
+  dish: DishCard;
+  visibilityClass: VisibilityClass;
+  isPromoted: boolean;
+  /** Position affichée : exacte, ou décalée (Particulier sans lieu public). */
+  point: GeoPoint;
+  isApproximate: boolean;
+}
+
+export interface FeedPage {
+  items: FeedItem[];
+  nextCursor: string | null;
+  total: number;
+}
