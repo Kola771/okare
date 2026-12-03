@@ -11,6 +11,10 @@ export const BUSINESS_RULES = {
   freshness: { penaltyDays: 14 },
   hours: { closingSoonMinutes: 30, closedTodayReportThreshold: 2 },
   search: { nearbyRadiusMeters: 1500 },
+  /** Décalage de la position affichée d'un Particulier sans lieu public (12.5) : entre min et max mètres. */
+  privacy: { publicPointOffsetMinMeters: 200, publicPointOffsetMaxMeters: 400 },
+  /** Nombre d'avis publiés à partir duquel la note est affichée (9.6). */
+  reviews: { minToDisplay: 5 },
 };
 
 export type BusinessRules = typeof BUSINESS_RULES;

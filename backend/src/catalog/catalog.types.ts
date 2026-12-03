@@ -2,6 +2,7 @@
  * Vues publiques du catalogue — même forme que `frontend/src/lib/api/dto.ts`
  * (FeedItem, FeedPage, PosSummary, DishCard). Toute modification doit être faite des deux côtés.
  */
+import type { OpeningHours } from './rules/business-rules';
 import type { OpenStatus } from './rules/open-status';
 import type { VisibilityClass } from './rules/visibility';
 import type { MealMoment } from '@/entities/dish.entity';
@@ -51,6 +52,41 @@ export interface FeedItem {
   /** Position affichée : exacte, ou décalée (Particulier sans lieu public). */
   point: GeoPoint;
   isApproximate: boolean;
+}
+
+/** Avis public, auteur affiché « Prénom I. ». */
+export interface ReviewView {
+  id: string;
+  rating: number;
+  comment: string | null;
+  authorName: string;
+  dishName: string | null;
+  createdAt: string;
+  vendorReply: string | null;
+}
+
+/** Note affichée : null tant qu'il y a moins de 5 avis publiés. */
+export type Rating = { avg: number; count: number } | null;
+
+/** Page publique d'un point de vente (GET /catalog/pos/:slug) — même forme que `PosPage` du frontend. */
+export interface PosPage {
+  pos: PosSummary & {
+    description: string | null;
+    /** null si le point n'a pas de lieu public (adresse jamais publiée). */
+    landmark: string | null;
+    /** Position affichée : exacte, ou décalée (Particulier sans lieu public). */
+    point: GeoPoint;
+    isApproximate: boolean;
+    openingHours: OpeningHours;
+    pricesCheckedAt: string | null;
+    identityChecked: boolean;
+    rating: Rating;
+    qrCode: string;
+    /** Photo de l'entrée (variante `card`), null si aucune. */
+    coverUrl: string | null;
+  };
+  menu: DishCard[];
+  recentReviews: ReviewView[];
 }
 
 export interface FeedPage {

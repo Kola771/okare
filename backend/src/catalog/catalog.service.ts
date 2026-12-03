@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { Brackets, DataSource, In } from 'typeorm';
+import { Brackets, DataSource, In, IsNull } from 'typeorm';
 import { City } from '@/entities/city.entity';
 import { DailySpecial } from '@/entities/daily-special.entity';
 import { Dish, DishStatus } from '@/entities/dish.entity';
@@ -16,6 +16,8 @@ import { PointOfSale, PosStatus } from '@/entities/point-of-sale.entity';
 import { PosDayOverride } from '@/entities/pos-day-override.entity';
 import { PublicHoliday } from '@/entities/public-holiday.entity';
 import { Report, ReportReason } from '@/entities/report.entity';
+import { Review, ReviewStatus } from '@/entities/review.entity';
+import { User } from '@/entities/user.entity';
 import { Setting } from '@/entities/setting.entity';
 import { Subscription, SubscriptionStatus } from '@/entities/subscription.entity';
 import { SubscriptionZone } from '@/entities/subscription-zone.entity';
@@ -23,7 +25,8 @@ import { Vendor } from '@/entities/vendor.entity';
 import { WaitlistEntry, WaitlistStatus } from '@/entities/waitlist-entry.entity';
 import { Zone } from '@/entities/zone.entity';
 import { FeedQueryDto } from './dto/feed-query.dto';
-import type { DishCard, FeedItem, FeedPage, GeoPoint, PosSummary } from './catalog.types';
+import { ViewerQueryDto } from './dto/viewer-query.dto';
+import type { DishCard, FeedItem, FeedPage, GeoPoint, PosPage, PosSummary, Rating, ReviewView } from './catalog.types';
 import { BUSINESS_RULES, type OpeningHours, type TimeRange } from './rules/business-rules';
 import { getOpenStatus, isOpenNow } from './rules/open-status';
 import { addDays, businessDate } from './rules/time';
@@ -45,13 +48,49 @@ export function distanceM(a: GeoPoint, b: GeoPoint): number {
   return Math.round(2 * R * Math.asin(Math.sqrt(h)));
 }
 
-/** Position publique : décalée pour un Particulier sans lieu public (12.5). */
+/** Hachage 32 bits non signé (FNV-1a) : sert à tirer un décalage stable à partir de l'id du point. */
+function fnv1a(s: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+
+/**
+ * Point décalé de 200 à 400 m dans une direction fixe, dérivée de l'id du point : toujours le même résultat
+ * pour un même point (impossible de retrouver la vraie position en rechargeant la page).
+ */
+export function offsetPointOf(pos: Pick<PointOfSale, 'id' | 'locationLat' | 'locationLng'>): GeoPoint {
+  const { publicPointOffsetMinMeters: min, publicPointOffsetMaxMeters: max } = BUSINESS_RULES.privacy;
+  const angle = ((fnv1a(`${pos.id}:angle`) % 3600) / 3600) * 2 * Math.PI;
+  const dist = min + (fnv1a(`${pos.id}:dist`) % (max - min + 1));
+  const dLat = (dist * Math.cos(angle)) / 111_320;
+  const dLng = (dist * Math.sin(angle)) / (111_320 * Math.max(Math.cos((pos.locationLat * Math.PI) / 180), 0.01));
+  return { lat: pos.locationLat + dLat, lng: pos.locationLng + dLng };
+}
+
+/**
+ * Position publique (12.5). Un Particulier sans lieu public n'expose **jamais** sa vraie position :
+ * on renvoie `publicPoint` s'il est enregistré, sinon un décalage stable calculé à la volée.
+ */
 export function publicPointOf(pos: PointOfSale): GeoPoint {
-  if (!pos.hasPublicPlace && pos.publicPointLat != null && pos.publicPointLng != null) {
+  if (pos.hasPublicPlace) return { lat: pos.locationLat, lng: pos.locationLng };
+  if (pos.publicPointLat != null && pos.publicPointLng != null) {
     return { lat: pos.publicPointLat, lng: pos.publicPointLng };
   }
-  return { lat: pos.locationLat, lng: pos.locationLng };
+  return offsetPointOf(pos);
 }
+
+/** Marge ajoutée aux boîtes SQL : la position publique peut être à 400 m de la position stockée. */
+const SQL_MARGIN_M = BUSINESS_RULES.privacy.publicPointOffsetMaxMeters;
+
+/** Mètres → degrés de latitude / longitude autour d'une latitude donnée. */
+const metersToDeg = (m: number, lat: number) => ({
+  dLat: m / 111_320,
+  dLng: m / (111_320 * Math.max(Math.cos((lat * Math.PI) / 180), 0.01)),
+});
 
 /** Centre d'une zone : milieu de la boîte englobante de son contour GeoJSON (Polygon ou MultiPolygon). */
 export function zoneCenter(boundary: Record<string, unknown> | null): GeoPoint | null {
@@ -86,6 +125,18 @@ function similarity(a: string, b: string): number {
   return common / (A.size + B.size - common || 1);
 }
 
+/**
+ * Nom affiché de l'auteur d'un avis : prénom + initiale du nom (« Awa K. »), jamais le nom complet.
+ * Sans nom renseigné : « Client OKARE ».
+ */
+export function authorNameOf(fullName: string | null | undefined): string {
+  const parts = (fullName ?? '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'Client OKARE';
+  const cap = (s: string) => s.charAt(0).toLocaleUpperCase('fr') + s.slice(1);
+  const first = cap(parts[0]);
+  return parts.length > 1 ? `${first} ${parts[parts.length - 1].charAt(0).toLocaleUpperCase('fr')}.` : first;
+}
+
 /** Hachage déterministe : ordre stable des points mis en avant pour un jour et une zone (rotation quotidienne). */
 const hash = (s: string) => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7);
 
@@ -110,7 +161,7 @@ interface FeedContext {
 }
 
 /**
- * Catalogue public — moteur de l'accueil client (OKARE_SPEC.md 8.1, 8.2).
+ * Catalogue public — moteur de l'accueil client (OKARE_SPEC.md 8.1, 8.2) et fiche point de vente (1.2).
  *
  * Une entrée du fil = un plat avec son point de vente ; un point apparaît au plus une fois
  * (son plat du jour, sinon son plat le moins cher qui correspond aux filtres).
@@ -164,7 +215,7 @@ export class CatalogService {
       const pt = publicPointOf(pos);
       const dist = viewer ? distanceM(viewer, pt) : null;
       const inPerimeter = query.bbox
-        ? true // déjà filtré en SQL
+        ? pt.lng >= query.bbox[0] && pt.lat >= query.bbox[1] && pt.lng <= query.bbox[2] && pt.lat <= query.bbox[3]
         : inZone || isPromoted(cls) || (dist != null && dist <= radius) || !!query.q;
       if (!inPerimeter) continue;
 
@@ -200,6 +251,129 @@ export class CatalogService {
   }
 
   // ---------------------------------------------------------------------------
+  // Fiche point de vente (1.2)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * GET /catalog/pos/:slug — page publique d'un point de vente (écran 2 / D2).
+   *
+   * - recherche par slug, points PUBLISHED et non supprimés seulement (sinon 404) ;
+   * - distance depuis le client, sinon depuis le centre de la zone du point ;
+   * - Particulier sans lieu public : ni repère (`landmark`), ni vraie position (point décalé) ;
+   * - menu : plats publiés, plats du jour d'abord, plats épuisés en dernier ;
+   * - note et 3 derniers avis seulement à partir de 5 avis publiés.
+   */
+  async getPos(slug: string, viewerQuery: ViewerQueryDto = {}, now = new Date()): Promise<PosPage> {
+    const pos = await this.ds.getRepository(PointOfSale)
+      .findOne({ where: { slug, status: PosStatus.PUBLISHED } })
+      .catch((error: unknown) => {
+        this.logger.error(`Erreur lors de la recherche du point « ${slug} »`, error);
+        throw new InternalServerErrorException('Impossible de charger ce point de vente. Réessaie dans un instant.');
+      });
+    if (!pos) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: "Ce point de vente n'existe pas ou n'est plus en ligne." });
+    }
+
+    try {
+      const zone = await this.ds.getRepository(Zone).findOneOrFail({ where: { id: pos.zoneId } });
+      const today = businessDate(now);
+      const [ctx, rating, coverUrl] = await Promise.all([
+        this.loadContext([pos], zone, now, today),
+        this.ratingOf(pos.id),
+        this.coverUrlOf(pos.coverMediaId),
+      ]);
+
+      const viewer: GeoPoint | null = viewerQuery.lat != null && viewerQuery.lng != null
+        ? { lat: viewerQuery.lat, lng: viewerQuery.lng }
+        : zoneCenter(zone.boundaryGeoJson);
+      const point = publicPointOf(pos);
+      const summary = this.posSummary(pos, ctx, viewer ? distanceM(viewer, point) : null);
+
+      const menu = (ctx.dishesByPos.get(pos.id) ?? [])
+        .map((d) => this.dishCard(d, ctx))
+        // tri stable : l'ordre du vendeur (sortOrder) est gardé à l'intérieur de chaque groupe
+        .sort((a, b) => Number(b.isSpecial) - Number(a.isSpecial) || Number(a.isSoldOut) - Number(b.isSoldOut));
+
+      return {
+        pos: {
+          ...summary,
+          description: pos.description,
+          landmark: pos.hasPublicPlace ? pos.landmark : null,
+          point,
+          isApproximate: !pos.hasPublicPlace,
+          openingHours: (pos.openingHours ?? {}) as OpeningHours,
+          pricesCheckedAt: pos.pricesCheckedAt ? new Date(pos.pricesCheckedAt).toISOString() : null,
+          identityChecked: !!pos.identityCheckedAt,
+          rating,
+          qrCode: pos.qrCode,
+          coverUrl,
+        },
+        menu,
+        recentReviews: rating ? await this.recentReviews(pos.id, 3) : [],
+      };
+    } catch (error) {
+      this.logger.error(`Erreur lors de la construction de la fiche « ${slug} »`, error);
+      throw new InternalServerErrorException('Impossible de charger ce point de vente. Réessaie dans un instant.');
+    }
+  }
+
+  /** Note moyenne des avis publiés ; null en dessous du seuil d'affichage (5 avis). */
+  private async ratingOf(posId: string): Promise<Rating> {
+    const row = await this.ds.getRepository(Review).createQueryBuilder('r')
+      .select('COUNT(*)', 'count')
+      .addSelect('AVG(r.rating)', 'avg')
+      .where('r.posId = :posId', { posId })
+      .andWhere('r.status = :published', { published: ReviewStatus.PUBLISHED })
+      .getRawOne<{ count: string | number; avg: string | number | null }>();
+    const count = Number(row?.count ?? 0);
+    if (count < BUSINESS_RULES.reviews.minToDisplay) return null;
+    return { avg: Math.round(Number(row?.avg ?? 0) * 10) / 10, count };
+  }
+
+  /** Derniers avis publiés, avec le nom du plat et l'auteur affiché « Prénom I. ». */
+  private async recentReviews(posId: string, limit: number): Promise<ReviewView[]> {
+    const rows = await this.ds.getRepository(Review).createQueryBuilder('r')
+      .leftJoin(User, 'u', 'u.id = r.userId')
+      .leftJoin(Dish, 'd', 'd.id = r.dishId')
+      // alias échappés par TypeORM (compatibles PostgreSQL et MySQL)
+      .select('r.id', 'id')
+      .addSelect('r.rating', 'rating')
+      .addSelect('r.comment', 'comment')
+      .addSelect('r.createdAt', 'createdAt')
+      .addSelect('r.vendorReply', 'vendorReply')
+      .addSelect('u.fullName', 'fullName')
+      .addSelect('d.name', 'dishName')
+      .where('r.posId = :posId', { posId })
+      .andWhere('r.status = :published', { published: ReviewStatus.PUBLISHED })
+      .orderBy('r.createdAt', 'DESC')
+      .limit(limit)
+      .getRawMany<{
+        id: string; rating: number | string; comment: string | null; createdAt: Date | string;
+        vendorReply: string | null; fullName: string | null; dishName: string | null;
+      }>();
+    return rows.map((r) => ({
+      id: r.id,
+      rating: Number(r.rating),
+      comment: r.comment,
+      authorName: authorNameOf(r.fullName),
+      dishName: r.dishName ?? null,
+      createdAt: new Date(r.createdAt).toISOString(),
+      vendorReply: r.vendorReply,
+    }));
+  }
+
+  /** Photo de l'entrée : variante `card` du média de couverture s'il est prêt et non supprimé. */
+  private async coverUrlOf(mediaId: string | null): Promise<string | null> {
+    if (!mediaId) return null;
+    const m = await this.ds.getRepository(Media).findOne({
+      where: { id: mediaId, status: MediaStatus.READY, deletedAt: IsNull() },
+      select: { id: true, variants: true },
+    });
+    const card = (m?.variants as Record<string, unknown> | undefined)?.card;
+    return typeof card === 'string' ? card : null;
+  }
+
+  // ---------------------------------------------------------------------------
   // Chargement
   // ---------------------------------------------------------------------------
 
@@ -219,6 +393,9 @@ export class CatalogService {
   /**
    * Pré-filtre SQL des points publiés : zone choisie, points mis en avant dans la zone, ou points proches
    * (boîte autour du client, affinée ensuite par la vraie distance). Recherche texte : pas de filtre de périmètre.
+   *
+   * Les boîtes portent sur la position stockée et sont élargies de 400 m : la position publique (décalée pour
+   * un Particulier sans lieu public) peut en être éloignée d'autant. Le filtre exact est refait en mémoire.
    */
   private async candidates(
     query: FeedQueryDto,
@@ -237,15 +414,15 @@ export class CatalogService {
 
     if (query.bbox) {
       const [w, s, e, n] = query.bbox;
-      qb.andWhere(`${lat} BETWEEN :s AND :n`, { s, n }).andWhere(`${lng} BETWEEN :w AND :e`, { w, e });
+      const m = metersToDeg(SQL_MARGIN_M, (s + n) / 2);
+      qb.andWhere(`${lat} BETWEEN :s AND :n`, { s: s - m.dLat, n: n + m.dLat })
+        .andWhere(`${lng} BETWEEN :w AND :e`, { w: w - m.dLng, e: e + m.dLng });
     } else if (!query.q) {
       qb.andWhere(new Brackets((b) => {
         b.where('p.zoneId = :zoneId', { zoneId });
         if (promoted.length) b.orWhere('p.id IN (:...promoted)', { promoted });
         if (viewer) {
-          const r = BUSINESS_RULES.search.nearbyRadiusMeters;
-          const dLat = r / 111_320;
-          const dLng = r / (111_320 * Math.max(Math.cos((viewer.lat * Math.PI) / 180), 0.01));
+          const { dLat, dLng } = metersToDeg(BUSINESS_RULES.search.nearbyRadiusMeters + SQL_MARGIN_M, viewer.lat);
           b.orWhere(new Brackets((nb) => {
             nb.where(`${lat} BETWEEN :minLat AND :maxLat`, { minLat: viewer.lat - dLat, maxLat: viewer.lat + dLat })
               .andWhere(`${lng} BETWEEN :minLng AND :maxLng`, { minLng: viewer.lng - dLng, maxLng: viewer.lng + dLng });
@@ -302,7 +479,7 @@ export class CatalogService {
     const [photos, subZones] = await Promise.all([
       dishIds.length
         ? repo(Media).find({
-          where: { ownerType: MediaOwner.DISH, ownerId: In(dishIds), status: MediaStatus.READY },
+          where: { ownerType: MediaOwner.DISH, ownerId: In(dishIds), status: MediaStatus.READY, deletedAt: IsNull() },
           order: { sortOrder: 'ASC' },
         })
         : Promise.resolve([]),

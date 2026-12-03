@@ -89,8 +89,14 @@ function reviewViews(posId: string, dishId?: string, limit = 3): ReviewView[] {
     }));
 }
 
-/** Page du point de vente (écran 2, D2) — la seule page avec l'emplacement. */
+/**
+ * Page du point de vente (écran 2, D2) — la seule page avec l'emplacement.
+ * GET /catalog/pos/:slug?lat=&lng= (1.2) ; 404 → ApiError NOT_FOUND (la page affiche notFound()).
+ */
 export function getPos(slug: string, viewer?: { lat: number; lng: number } | null): Promise<PosPage> {
+  if (backendEnabled()) {
+    return apiGet<PosPage>(`/catalog/pos/${encodeURIComponent(slug)}`, { lat: viewer?.lat, lng: viewer?.lng });
+  }
   return simulate(() => {
     const pos = findPosBySlug(slug);
     if (!pos) throw new ApiError(ERR.NOT_FOUND, "Ce point de vente n'existe pas ou n'est plus en ligne.", 404);
