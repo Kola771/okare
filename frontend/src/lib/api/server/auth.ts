@@ -5,7 +5,7 @@
  * Phase 3 : si OKARE_API_URL est défini, ces fonctions appellent l'API NestJS (le JWT est gardé en cookie
  * httpOnly `okare_token`). Sinon elles restent sur les données fictives. Les entrées sont validées ici avec
  * les schémas zod partagés (messages par champ, téléphone normalisé en E.164) avant l'envoi à l'API.
- * loginWithGoogle et demoLoginAs restent simulés (OAuth Google : phase 2).
+ * OAuth Google : phase 2 (bouton affiché mais désactivé). demoLoginAs reste simulé.
  */
 import 'server-only';
 import { db, DEMO_PASSWORD } from '@/mocks';
@@ -90,16 +90,6 @@ export async function login(input: { phone: string; password: string }): Promise
     const ok = user && (passwords.get(user.id) ?? DEMO_PASSWORD) === parsed.data.password;
     if (!user || !ok) throw new ApiError(ERR.INVALID_CREDENTIALS, 'Numéro ou mot de passe incorrect.', 401);
     if (user.isBlocked) throw new ApiError(ERR.FORBIDDEN, 'Ce compte est bloqué. Contacte OKARE.', 403);
-    setSession(user.id);
-    return toMe(user);
-  });
-}
-
-/** Phase 1 : simule le retour de Google en connectant la cliente de démonstration. */
-export function loginWithGoogle(): Promise<Me> {
-  return simulate(() => {
-    hydrate();
-    const user = db.users.find((u) => u.role === 'CLIENT')!;
     setSession(user.id);
     return toMe(user);
   });

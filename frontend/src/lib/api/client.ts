@@ -10,7 +10,7 @@ import type { Registry } from './server/registry';
 type Fn<K extends keyof Registry> = Registry[K] extends (...a: infer A) => Promise<infer R> ? (...a: A) => Promise<R> : never;
 
 /** Fonctions qui changent la session : on prévient l'interface pour qu'elle relise le compte. */
-const SESSION = new Set(['register', 'login', 'loginWithGoogle', 'logout', 'deleteMe', 'demoLoginAs']);
+const SESSION = new Set(['register', 'login', 'logout', 'deleteMe', 'demoLoginAs']);
 
 function call<K extends keyof Registry>(name: K): Fn<K> {
   return (async (...args: unknown[]) => {
@@ -88,7 +88,6 @@ export const listVendors = call('listVendors');
 export const listZonesAdmin = call('listZonesAdmin');
 export const locate = call('locate');
 export const login = call('login');
-export const loginWithGoogle = call('loginWithGoogle');
 export const logout = call('logout');
 export const markPricesChecked = call('markPricesChecked');
 export const moderatePos = call('moderatePos');
