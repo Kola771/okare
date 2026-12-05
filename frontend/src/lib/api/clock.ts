@@ -1,4 +1,4 @@
-/** Heure courante vue par l'interface ; en démonstration, l'horloge fixe du cookie `okare_mock_now`. */
+/** Heure courante vue par l'interface ; en test, l'horloge fixe du cookie `okare_mock_now`. */
 export function now(): Date {
   if (typeof document !== 'undefined') {
     const m = document.cookie.match(/(?:^|;\s*)okare_mock_now=([^;]+)/);

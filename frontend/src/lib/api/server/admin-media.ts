@@ -95,7 +95,7 @@ export function deleteMedia(id: string): Promise<{ ok: true }> {
 }
 
 /** Ajoute une photo à un point (façade = photo de l'entrée). Envoyée par un vendeur : relue avant publication. */
-/** `byTeam` : envoyée depuis le dashboard (accès libre en phase 1 ; en phase 2, déduit du rôle). */
+/** `byTeam` : envoyée depuis le dashboard ; une photo d'un compte d'équipe est de toute façon publiée sans relecture. */
 export function addPosPhoto(posId: string, kind: 'FACADE' | 'OTHER', dataUrl: string, fileName = 'photo.jpg', byTeam = false): Promise<{ id: string; review: boolean }> {
   return simulate(() => {
     const { pos } = assertPos(posId, 'pos.update');

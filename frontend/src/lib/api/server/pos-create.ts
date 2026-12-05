@@ -38,7 +38,7 @@ export interface NewPosInput {
   facadePhoto?: string | null;
   /** Autres photos (intérieur, plats…), 5 au plus. */
   otherPhotos?: string[];
-  /** Créé depuis le dashboard (accès libre en phase 1 ; en phase 2, déduit du rôle du compte). */
+  /** Créé depuis le dashboard (le rôle du compte d'équipe suffit aussi à publier sans relecture). */
   byTeam?: boolean;
 }
 

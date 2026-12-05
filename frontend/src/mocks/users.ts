@@ -1,9 +1,7 @@
-/** Comptes fictifs : un par rôle (SEED_DEMO), mot de passe commun « okare2026 » en phase 1. */
+/** Comptes fictifs (données des modules pas encore branchés sur l'API). On ne peut pas s'y connecter : l'auth passe par le backend. */
 import type { AgentZone, User } from '@/shared/types';
 import type { Role } from '@/shared/enums';
 import { isoDaysAgo, T0, USER, ZONE } from './ids';
-
-export const DEMO_PASSWORD = 'okare2026';
 
 function user(id: string, phone: string, fullName: string | null, role: Role, extra: Partial<User> = {}): User {
   return {

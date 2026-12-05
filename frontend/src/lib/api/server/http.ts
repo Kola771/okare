@@ -1,21 +1,22 @@
 /**
  * Client HTTP de l'API NestJS (phase 3), **côté serveur Next uniquement** (BFF).
  *
- * - L'URL de l'API vient de `OKARE_API_URL` (ex. http://localhost:4001/api/v1). Sans cette variable,
- *   les modules restent sur les données fictives : le front fonctionne sans backend lancé.
+ * - L'URL de l'API vient de `OKARE_API_URL`, définie dans frontend/.env.local (modèle : .env.example),
+ *   ex. http://localhost:4001/api/v1. Elle est obligatoire : sans elle, tout appel échoue avec un message clair.
  * - Le JWT est lu dans le cookie httpOnly `okare_token` (via le contexte de l'action `rpc`) et envoyé
  *   en `Authorization: Bearer`. Le navigateur ne voit jamais le jeton.
  * - Les erreurs de l'API `{ code, message, details }` deviennent des `ApiError` avec les codes du front.
  */
 import 'server-only';
 import { ApiError, ERR } from '../errors';
+import type { Me } from '../dto';
 import { callContext, TOKEN_COOKIE } from './mock/runtime';
 
 const BASE = process.env.OKARE_API_URL?.replace(/\/+$/, '') ?? '';
 const TIMEOUT_MS = 15_000;
 
-/** Vrai si le front doit appeler l'API réelle plutôt que les données fictives. */
-export const apiEnabled = (): boolean => BASE !== '';
+const MISSING_URL = "OKARE_API_URL n'est pas défini : crée frontend/.env.local (voir .env.example) puis redémarre le front.";
+if (!BASE) console.error(`[api] ${MISSING_URL}`);
 
 /** Codes de l'API (NestJS) → codes de l'interface (errors.ts). */
 const CODE_MAP: Record<string, string> = {
@@ -53,7 +54,7 @@ export interface ApiRequest {
 
 /** Appelle `path` (relatif à /api/v1) et renvoie le JSON, ou lève une `ApiError`. */
 export async function api<T>(path: string, req: ApiRequest = {}): Promise<T> {
-  if (!apiEnabled()) throw new ApiError(ERR.SERVER, 'API non configurée (OKARE_API_URL).', 500);
+  if (!BASE) throw new ApiError(ERR.SERVER, MISSING_URL, 500);
   const ctx = callContext();
 
   const url = new URL(BASE + (path.startsWith('/') ? path : `/${path}`));
@@ -111,9 +112,41 @@ function statusCode(status: number): string {
   return ERR.SERVER;
 }
 
-/** Enregistre (ou efface avec null) le JWT : écrit dans le cookie httpOnly à la fin de l'action `rpc`. */
-export function setToken(token: string | null): void {
+/**
+ * Enregistre (ou efface avec null) le JWT et le compte de l'appel en cours : le cookie httpOnly est écrit
+ * à la fin de l'action `rpc`.
+ */
+export function setSession(token: string | null, me: Me | null): void {
   const c = callContext();
   c.token = token;
+  c.me = me;
   c.writes.push({ name: TOKEN_COOKIE, value: token });
+}
+
+const pending = new WeakMap<object, Promise<Me | null>>();
+
+/**
+ * Compte connecté (GET /auth/me), chargé une seule fois par appel `rpc`.
+ * null si pas de jeton, ou si l'API le refuse (401 : expiré, révoqué, compte supprimé ou bloqué → cookie effacé).
+ * Une panne de l'API remonte en erreur : on ne transforme jamais une panne en déconnexion.
+ */
+export function loadSession(): Promise<Me | null> {
+  const c = callContext();
+  if (c.me !== undefined) return Promise.resolve(c.me);
+  if (!c.token) {
+    c.me = null;
+    return Promise.resolve(null);
+  }
+  let p = pending.get(c);
+  if (!p) {
+    p = api<Me>('/auth/me').then(
+      (me) => { c.me = me; return me; },
+      (e) => {
+        if (e instanceof ApiError && e.status === 401) { setSession(null, null); return null; }
+        throw e;
+      },
+    );
+    pending.set(c, p);
+  }
+  return p;
 }
