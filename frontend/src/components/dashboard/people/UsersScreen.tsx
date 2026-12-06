@@ -40,7 +40,7 @@ export function UsersScreen() {
 
   if (list.error) return <ErrorState message={list.error} onRetry={list.reload} />;
   if (list.loading || !list.data) return <LoadingList count={4} className="h-14" />;
-  const rows = list.data.filter((u) => (f === 'all' ? true : f === 'blocked' ? u.blocked : u.role === f));
+  const rows = list.data.filter((u) => (f === 'all' ? true : f === 'blocked' ? u.blocked : f === 'ADMIN' ? u.role === 'ADMIN' || u.role === 'SUPER_ADMIN' : u.role === f));
   const done = (msg: string) => { toast(msg, 'success'); setManage(null); setFormOpen(false); setEditTarget(null); setDeleteTarget(null); void list.reload(); };
 
   const cols: Column<AdminUserRow>[] = [

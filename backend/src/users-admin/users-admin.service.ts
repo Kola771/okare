@@ -1,0 +1,215 @@
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  ConflictException,
+  ForbiddenException,
+  InternalServerErrorException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
+import { User, Role } from '@/entities/user.entity';
+import { AuditLog } from '@/entities/audit-log.entity';
+import { AgentZone } from '@/entities/agent-zone.entity';
+import { Vendor } from '@/entities/vendor.entity';
+import { PointOfSale } from '@/entities/point-of-sale.entity';
+import { Zone } from '@/entities/zone.entity';
+import { CreateUserDto } from './dto/create-user.dto';
+import { UpdateUserDto } from './dto/update-user.dto';
+
+const TEAM_ROLES = new Set<string>([Role.ADMIN, Role.SUPER_ADMIN, Role.FIELD_AGENT]);
+
+export interface UserRow {
+  id: string;
+  name: string;
+  phone: string;
+  email: string;
+  contact: string;
+  role: Role;
+  login: string;
+  totp: string;
+  scope: string;
+  lastSeen: string | null;
+  blocked: boolean;
+}
+
+@Injectable()
+export class UsersAdminService {
+  private readonly logger = new Logger(UsersAdminService.name);
+
+  constructor(
+    @InjectRepository(User) private readonly userRepo: Repository<User>,
+    @InjectRepository(AuditLog) private readonly auditRepo: Repository<AuditLog>,
+    @InjectRepository(AgentZone) private readonly agentZoneRepo: Repository<AgentZone>,
+    @InjectRepository(Vendor) private readonly vendorRepo: Repository<Vendor>,
+    @InjectRepository(PointOfSale) private readonly posRepo: Repository<PointOfSale>,
+    @InjectRepository(Zone) private readonly zoneRepo: Repository<Zone>,
+  ) {}
+
+  async findAll(caller: User): Promise<UserRow[]> {
+    try {
+      const isSuperAdmin = caller.role === Role.SUPER_ADMIN;
+      const users = await this.userRepo.find({ where: { deletedAt: IsNull() }, order: { createdAt: 'DESC' } });
+
+      const rows: UserRow[] = [];
+      for (const u of users) {
+        const team = TEAM_ROLES.has(u.role);
+        const showPhone = team || u.role === Role.VENDOR || isSuperAdmin;
+        const phone = showPhone ? (u.phone ?? '') : maskPhone(u.phone);
+        const scope = await this.computeScope(u);
+        rows.push({
+          id: u.id,
+          name: u.fullName ?? 'Client',
+          role: u.role,
+          blocked: u.isBlocked,
+          lastSeen: u.lastSeenAt?.toISOString() ?? u.updatedAt?.toISOString() ?? null,
+          phone,
+          email: u.email ?? '',
+          contact: u.email ?? phone,
+          login: u.googleSub ? 'Google' : 'Téléphone',
+          totp: team ? (u.totpEnabledAt ? 'Activée' : 'À activer') : '—',
+          scope,
+        });
+      }
+      return rows;
+    } catch (error) {
+      this.logger.error('Erreur listUsers', error);
+      throw new InternalServerErrorException('Impossible de récupérer la liste des utilisateurs.');
+    }
+  }
+
+  async create(dto: CreateUserDto, caller: User): Promise<{ id: string }> {
+    try {
+      if (dto.phone) {
+        const dup = await this.userRepo.findOne({ where: { phone: dto.phone, deletedAt: IsNull() }, select: { id: true } });
+        if (dup) throw new ConflictException('Ce numéro de téléphone est déjà utilisé.');
+      }
+      if (dto.email) {
+        const dup = await this.userRepo.findOne({ where: { email: dto.email, deletedAt: IsNull() }, select: { id: true } });
+        if (dup) throw new ConflictException('Cet e-mail est déjà utilisé.');
+      }
+      const user = this.userRepo.create({ fullName: dto.fullName, phone: dto.phone ?? null, email: dto.email ?? null, role: dto.role });
+      const saved = await this.userRepo.save(user);
+      await this.audit(caller, 'user.create', 'User', saved.id, null, { fullName: dto.fullName, role: dto.role });
+      return { id: saved.id };
+    } catch (error) {
+      if (error instanceof ConflictException) throw error;
+      this.logger.error('Erreur createUser', error);
+      throw new InternalServerErrorException('Impossible de créer cet utilisateur.');
+    }
+  }
+
+  async update(id: string, dto: UpdateUserDto, caller: User): Promise<{ ok: true }> {
+    try {
+      const user = await this.findUser(id);
+      if (dto.phone && dto.phone !== user.phone) {
+        const dup = await this.userRepo.findOne({ where: { phone: dto.phone, deletedAt: IsNull(), id: Not(id) }, select: { id: true } });
+        if (dup) throw new ConflictException('Ce numéro de téléphone est déjà utilisé.');
+      }
+      if (dto.email && dto.email !== user.email) {
+        const dup = await this.userRepo.findOne({ where: { email: dto.email, deletedAt: IsNull(), id: Not(id) }, select: { id: true } });
+        if (dup) throw new ConflictException('Cet e-mail est déjà utilisé.');
+      }
+      const before = { fullName: user.fullName, phone: user.phone, email: user.email, role: user.role };
+      if (dto.fullName !== undefined) user.fullName = dto.fullName;
+      if (dto.phone !== undefined) user.phone = dto.phone || null;
+      if (dto.email !== undefined) user.email = dto.email || null;
+      if (dto.role !== undefined) user.role = dto.role;
+      await this.userRepo.save(user);
+      await this.audit(caller, 'user.update', 'User', id, before, { fullName: user.fullName, phone: user.phone, email: user.email, role: user.role });
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof NotFoundException || error instanceof ConflictException) throw error;
+      this.logger.error(`Erreur updateUser ${id}`, error);
+      throw new InternalServerErrorException('Impossible de modifier cet utilisateur.');
+    }
+  }
+
+  async remove(id: string, caller: User): Promise<{ ok: true }> {
+    try {
+      if (id === caller.id) throw new ForbiddenException('Tu ne peux pas supprimer ton propre compte.');
+      const user = await this.findUser(id);
+      if (user.role === Role.SUPER_ADMIN && caller.role !== Role.SUPER_ADMIN) {
+        throw new ForbiddenException('Seul un super-admin peut supprimer un autre super-admin.');
+      }
+      await this.userRepo.softRemove(user);
+      await this.audit(caller, 'user.delete', 'User', id, null, null);
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof NotFoundException || error instanceof ForbiddenException) throw error;
+      this.logger.error(`Erreur deleteUser ${id}`, error);
+      throw new InternalServerErrorException('Impossible de supprimer cet utilisateur.');
+    }
+  }
+
+  async setBlocked(id: string, blocked: boolean, reason: string | undefined, caller: User): Promise<{ ok: true }> {
+    try {
+      if (id === caller.id) throw new ForbiddenException('Tu ne peux pas te bloquer toi-même.');
+      const user = await this.findUser(id);
+      user.isBlocked = blocked;
+      user.blockedReason = blocked ? (reason ?? null) : null;
+      await this.userRepo.save(user);
+      await this.audit(caller, blocked ? 'user.block' : 'user.unblock', 'User', id, null, { reason });
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof NotFoundException || error instanceof ForbiddenException) throw error;
+      this.logger.error(`Erreur setBlocked ${id}`, error);
+      throw new InternalServerErrorException('Impossible de modifier le blocage.');
+    }
+  }
+
+  async setRole(id: string, role: Role, caller: User): Promise<{ ok: true }> {
+    try {
+      const user = await this.findUser(id);
+      const before = user.role;
+      user.role = role;
+      await this.userRepo.save(user);
+      await this.audit(caller, 'role.assign', 'User', id, { role: before }, { role });
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof NotFoundException) throw error;
+      this.logger.error(`Erreur setRole ${id}`, error);
+      throw new InternalServerErrorException('Impossible de modifier le rôle.');
+    }
+  }
+
+  private async findUser(id: string): Promise<User> {
+    const user = await this.userRepo.findOne({ where: { id, deletedAt: IsNull() } });
+    if (!user) throw new NotFoundException('Utilisateur introuvable.');
+    return user;
+  }
+
+  private async computeScope(u: User): Promise<string> {
+    if (u.role === Role.ADMIN || u.role === Role.SUPER_ADMIN) return 'Toutes';
+    if (u.role === Role.FIELD_AGENT) {
+      const azs = await this.agentZoneRepo.find({ where: { userId: u.id } });
+      if (!azs.length) return '—';
+      const zones = await this.zoneRepo.findByIds(azs.map((a) => a.zoneId));
+      return zones.map((z) => z.name).join(', ') || '—';
+    }
+    if (u.role === Role.VENDOR) {
+      const vendor = await this.vendorRepo.findOne({ where: { userId: u.id } });
+      if (!vendor) return '—';
+      const count = await this.posRepo.count({ where: { vendorId: vendor.id, deletedAt: IsNull() } });
+      return count ? `${count} point${count > 1 ? 's' : ''} de vente` : '—';
+    }
+    return '—';
+  }
+
+  private async audit(actor: User, action: string, entityType: string, entityId: string, before: unknown, after: unknown): Promise<void> {
+    try {
+      await this.auditRepo.save(this.auditRepo.create({
+        actorId: actor.id, actorRole: actor.role, action, entityType, entityId,
+        before: before as Record<string, unknown> | null,
+        after: after as Record<string, unknown> | null,
+      }));
+    } catch (e) {
+      this.logger.warn('Audit log failed', e);
+    }
+  }
+}
+
+function maskPhone(phone: string | null): string {
+  if (!phone || phone.length < 6) return '** ** ** **';
+  return phone.slice(0, 4) + ' ** ** ' + phone.slice(-2);
+}

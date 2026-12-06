@@ -5,7 +5,7 @@
  * L'accès est contrôlé par app/dashboard/layout.tsx (équipe seulement) : ici le compte est toujours un compte d'équipe.
  * Mobile (DM1–DM5) : barre du bas Accueil / Points / Plus.
  */
-import { BarChart3, FileClock, Flag, Globe2, Image, LayoutDashboard, Link2, Map, MoreHorizontal, Settings, ShieldCheck, Store, Users, UsersRound } from 'lucide-react';
+import { BarChart3, FileClock, Flag, Globe2, Image, LayoutDashboard, Link2, MoreHorizontal, Settings, ShieldCheck, Store, Users, UsersRound } from 'lucide-react';
 import { AdminShell, type NavItem, type NavSection } from '@/components/admin/AdminShell';
 import { useSession } from '@/components/providers/SessionProvider';
 import { hasPermission, isTeam } from '@/shared/permissions';
@@ -23,7 +23,6 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
   ] },
   { title: 'ADMINISTRATION', items: [
     { href: '/dashboard/geography', label: 'Pays, villes, quartiers', icon: Globe2 },
-    { href: '/dashboard/zones', label: 'Zones', icon: Map },
     { href: '/dashboard/users', label: 'Utilisateurs', icon: Users },
     { href: '/dashboard/roles', label: 'Rôles et permissions', icon: ShieldCheck },
     { href: '/dashboard/reports', label: 'Signalements', icon: Flag, badge: 4 },
