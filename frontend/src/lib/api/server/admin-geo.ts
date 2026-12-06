@@ -19,14 +19,30 @@ export function createCountry(input: { code: string; name: string; currency: str
   return api<{ id: string }>('/countries', { method: 'POST', body: { code: input.code.trim().toUpperCase(), name: input.name.trim(), currency: input.currency.trim().toUpperCase() || 'XOF', timezone: input.timezone.trim() || 'Africa/Porto-Novo', phoneRegex: '' } });
 }
 
+export function updateCountry(id: string, input: { code?: string; name?: string; currency?: string; timezone?: string }): Promise<{ ok: true }> {
+  return api<Record<string, unknown>>(`/countries/${id}`, { method: 'PATCH', body: input }).then(() => ({ ok: true as const }));
+}
+
+export function deleteCountry(id: string): Promise<{ ok: true }> {
+  return api<Record<string, unknown>>(`/countries/${id}`, { method: 'DELETE' }).then(() => ({ ok: true as const }));
+}
+
 export function createCity(input: { countryId: string; name: string }): Promise<{ id: string }> {
   const name = input.name.trim();
   const slug = name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   return api<{ id: string }>('/cities', { method: 'POST', body: { countryId: input.countryId, name, slug } });
 }
 
+export function updateCity(id: string, input: { name?: string; isActive?: boolean }): Promise<{ ok: true }> {
+  return api<Record<string, unknown>>(`/cities/${id}`, { method: 'PATCH', body: input }).then(() => ({ ok: true as const }));
+}
+
 export function setCityActive(cityId: string, active: boolean): Promise<{ ok: true }> {
   return api<Record<string, unknown>>(`/cities/${cityId}`, { method: 'PATCH', body: { isActive: active } }).then(() => ({ ok: true as const }));
+}
+
+export function deleteCity(id: string): Promise<{ ok: true }> {
+  return api<Record<string, unknown>>(`/cities/${id}`, { method: 'DELETE' }).then(() => ({ ok: true as const }));
 }
 
 export function saveNeighborhood(input: { id?: string; name: string; zoneId: string; aliases: string }): Promise<{ id: string }> {

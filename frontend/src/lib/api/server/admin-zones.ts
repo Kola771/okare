@@ -1,110 +1,104 @@
 /**
- * Zones, tarifs et places (DB5) — GET /admin/zones · POST /admin/zones · PUT /admin/zones/:id ·
- * GET/PUT /admin/price-grid. Données fictives en phase 1 (aucun paiement réel).
+ * Zones, tarifs et places (DB5) — branchés sur l'API NestJS :
+ * GET /zones · POST /zones · PATCH /zones/:id · DELETE /zones/:id.
+ * getPriceGrid et savePriceGrid restent sur données fictives en attendant.
  */
 import 'server-only';
 import { db } from '@/mocks';
 import { POS_TYPES, type PosType } from '@/shared/enums';
 import type { ZoneCategoryCode } from '@/shared/types';
 import { ApiError, ERR } from '../errors';
+import { api } from './http';
 import { audit } from './mock/manage';
-import { newId, simulate } from './mock/runtime';
-import { inScope, requireTeam } from './mock/team';
+import { simulate } from './mock/runtime';
+import { requireTeam } from './mock/team';
 
 export interface AdminZoneRow {
   id: string; name: string; cityId: string; category: ZoneCategoryCode; neighborhoods: string[]; points: number; active: boolean;
   slots: number; center: { lat: number; lng: number } | null;
 }
 
-const catCode = (categoryId: string) => db.zoneCategories.find((c) => c.id === categoryId)!.code;
-
-function center(boundary: [number, number][][][] | null) {
-  const ring = boundary?.[0]?.[0];
-  if (!ring?.length) return null;
-  const pts = ring.slice(0, -1);
-  return { lng: pts.reduce((n, p) => n + p[0], 0) / pts.length, lat: pts.reduce((n, p) => n + p[1], 0) / pts.length };
+interface ZoneApiRow {
+  id: string; name: string; code: string; cityId: string; isActive: boolean;
+  dailySlotsOverride: number | null; boundaryGeoJson: Record<string, unknown> | null;
+  category: { id: string; code: string; defaultDailySlots: number };
 }
 
-export function listZonesAdmin(): Promise<AdminZoneRow[]> {
-  return simulate(() => {
-    const { zoneIds } = requireTeam('geo.read');
-    return db.zones.filter((z) => inScope(zoneIds, z.id)).map((z) => {
-      const cat = db.zoneCategories.find((c) => c.id === z.categoryId)!;
-      return {
-        id: z.id, name: z.name, cityId: z.cityId, active: z.isActive, category: cat.code, center: center(z.boundary),
-        slots: z.dailySlotsOverride ?? cat.defaultDailySlots,
-        neighborhoods: db.neighborhoods.filter((n) => n.zoneId === z.id).map((n) => n.name),
-        points: db.pointsOfSale.filter((p) => p.zoneId === z.id && !p.deletedAt).length,
-      };
-    });
-  });
+function centerOf(geo: Record<string, unknown> | null): { lat: number; lng: number } | null {
+  if (!geo) return null;
+  const coords = (geo as { coordinates?: number[][][][] }).coordinates;
+  const ring = coords?.[0]?.[0];
+  if (!ring?.length) return null;
+  const pts = ring.slice(0, -1);
+  if (!pts.length) return null;
+  return { lng: pts.reduce((s, p) => s + p[0], 0) / pts.length, lat: pts.reduce((s, p) => s + p[1], 0) / pts.length };
+}
+
+export async function listZonesAdmin(): Promise<AdminZoneRow[]> {
+  const [zones, geo] = await Promise.all([
+    api<ZoneApiRow[]>('/zones', { query: { _t: Date.now() } }),
+    api<{ neighborhoods: { zoneId: string; name: string }[]; countries: unknown[]; cities: unknown[]; zones: unknown[] }>('/admin/geography', { query: { _t: Date.now() } }),
+  ]);
+  const nbByZone = new Map<string, string[]>();
+  for (const n of geo.neighborhoods) {
+    const arr = nbByZone.get(n.zoneId) ?? [];
+    arr.push(n.name);
+    nbByZone.set(n.zoneId, arr);
+  }
+  return zones.map((z) => ({
+    id: z.id, name: z.name, cityId: z.cityId, active: z.isActive,
+    category: z.category.code as ZoneCategoryCode,
+    slots: z.dailySlotsOverride ?? z.category.defaultDailySlots,
+    center: centerOf(z.boundaryGeoJson),
+    neighborhoods: nbByZone.get(z.id) ?? [],
+    points: 0,
+  }));
 }
 
 export function setZoneActive(zoneId: string, active: boolean): Promise<{ ok: true }> {
-  return simulate(() => {
-    const { user } = requireTeam('geo.manage');
-    const z = db.zones.find((x) => x.id === zoneId);
-    if (!z) throw new ApiError(ERR.NOT_FOUND, 'Zone introuvable.', 404);
-    z.isActive = active;
-    audit(user, active ? 'zone.activate' : 'zone.deactivate', 'Zone', z.id, null, { active });
-    return { ok: true as const };
-  });
+  return api<Record<string, unknown>>(`/zones/${zoneId}`, { method: 'PATCH', body: { isActive: active } }).then(() => ({ ok: true as const }));
 }
 
 export interface ZoneInput { name: string; cityId: string; category: ZoneCategoryCode; slots: number | null }
 
-function categoryFor(cityId: string, code: ZoneCategoryCode) {
-  const found = db.zoneCategories.find((c) => c.cityId === cityId && c.code === code) ?? db.zoneCategories.find((c) => c.code === code);
-  if (!found) throw new ApiError(ERR.VALIDATION, 'Catégorie inconnue.', 400);
-  return found;
+interface ZoneCatApi { id: string; code: string; cityId: string; defaultDailySlots: number }
+
+async function resolveCategoryId(cityId: string, code: ZoneCategoryCode): Promise<string> {
+  const cats = await api<ZoneCatApi[]>(`/zone-categories?cityId=${cityId}`);
+  const cat = cats.find((c) => c.code === code);
+  if (!cat) throw new ApiError(ERR.VALIDATION, `Catégorie ${code} introuvable pour cette ville.`, 400);
+  return cat.id;
 }
 
-/** Nouvelle zone : contour carré provisoire autour du centre de la ville, à redessiner sur la carte. */
-export function createZone(input: ZoneInput): Promise<{ id: string }> {
-  return simulate(() => {
-    const { user } = requireTeam('geo.manage');
-    const name = input.name.trim();
-    if (name.length < 2) throw new ApiError(ERR.VALIDATION, 'Nom trop court.', 400, { name: '2 caractères au moins.' });
-    const city = db.cities.find((c) => c.id === input.cityId);
-    if (!city) throw new ApiError(ERR.VALIDATION, 'Ville inconnue.', 400);
-    const c = city.center ?? { lat: 6.3654, lng: 2.4183 };
-    const d = 0.006;
-    const zone = {
-      id: newId(), cityId: city.id, categoryId: categoryFor(city.id, input.category).id, name,
-      code: name.toUpperCase().normalize('NFD').replace(/[^A-Z0-9]+/g, '_'),
-      boundary: [[[[c.lng - d, c.lat - d], [c.lng + d, c.lat - d], [c.lng + d, c.lat + d], [c.lng - d, c.lat + d], [c.lng - d, c.lat - d]]]] as [number, number][][][],
-      dailySlotsOverride: input.slots, priceOverride: null, isActive: true,
-    };
-    db.zones.push(zone);
-    audit(user, 'zone.create', 'Zone', zone.id, null, { name, category: input.category });
-    return { id: zone.id };
-  });
+export async function createZone(input: ZoneInput): Promise<{ id: string }> {
+  const name = input.name.trim();
+  const code = name.toUpperCase().normalize('NFD').replace(/[^A-Z0-9]+/g, '_');
+  const categoryId = await resolveCategoryId(input.cityId, input.category);
+  return api<{ id: string }>('/zones', { method: 'POST', body: { name, code, cityId: input.cityId, categoryId, dailySlotsOverride: input.slots } });
 }
 
-/** Catégorie et places par jour d'une zone (null = valeur de la catégorie). */
-export function updateZone(zoneId: string, patch: { name?: string; category?: ZoneCategoryCode; slots?: number | null }): Promise<{ ok: true }> {
-  return simulate(() => {
-    const { user } = requireTeam('geo.manage');
-    const z = db.zones.find((x) => x.id === zoneId);
-    if (!z) throw new ApiError(ERR.NOT_FOUND, 'Zone introuvable.', 404);
-    const before = { name: z.name, category: catCode(z.categoryId), slots: z.dailySlotsOverride };
-    if (patch.name?.trim()) z.name = patch.name.trim();
-    if (patch.category) z.categoryId = categoryFor(z.cityId, patch.category).id;
-    if (patch.slots !== undefined) {
-      if (patch.slots !== null && (!Number.isInteger(patch.slots) || patch.slots < 0)) throw new ApiError(ERR.VALIDATION, 'Nombre de places invalide.', 400);
-      z.dailySlotsOverride = patch.slots;
-    }
-    audit(user, 'zone.update', 'Zone', z.id, before, patch);
-    return { ok: true as const };
-  });
+export function deleteZone(zoneId: string): Promise<{ ok: true }> {
+  return api<Record<string, unknown>>(`/zones/${zoneId}`, { method: 'DELETE' }).then(() => ({ ok: true as const }));
+}
+
+export async function updateZone(zoneId: string, patch: { name?: string; category?: ZoneCategoryCode; slots?: number | null }): Promise<{ ok: true }> {
+  const body: Record<string, unknown> = {};
+  if (patch.name) body.name = patch.name.trim();
+  if (patch.slots !== undefined) body.dailySlotsOverride = patch.slots;
+  if (patch.category) {
+    const zones = await api<ZoneApiRow[]>(`/zones/${zoneId}`);
+    const z = Array.isArray(zones) ? zones[0] : zones as unknown as ZoneApiRow;
+    body.categoryId = await resolveCategoryId(z.cityId, patch.category);
+  }
+  return api<Record<string, unknown>>(`/zones/${zoneId}`, { method: 'PATCH', body }).then(() => ({ ok: true as const }));
 }
 
 export interface PriceGridRow { id: string; category: ZoneCategoryCode; posType: PosType; dayPriceXof: number }
 
-/** Grille des prix d'un jour de pub, par catégorie de zone et type de vendeur (11.2). */
 export function getPriceGrid(): Promise<PriceGridRow[]> {
   return simulate(() => {
     requireTeam('geo.read');
+    const catCode = (categoryId: string) => db.zoneCategories.find((c) => c.id === categoryId)!.code;
     const order = (r: { category: string; posType: PosType }) => r.category + POS_TYPES.indexOf(r.posType);
     return db.priceGrid.map((p) => ({ id: p.id, category: catCode(p.categoryId), posType: p.posType, dayPriceXof: p.dayPriceXof }))
       .sort((a, b) => order(a).localeCompare(order(b)));
@@ -114,6 +108,7 @@ export function getPriceGrid(): Promise<PriceGridRow[]> {
 export function savePriceGrid(rows: { id: string; dayPriceXof: number }[]): Promise<{ ok: true }> {
   return simulate(() => {
     const { user } = requireTeam('pricing.manage');
+    const catCode = (categoryId: string) => db.zoneCategories.find((c) => c.id === categoryId)!.code;
     for (const r of rows) {
       if (!Number.isInteger(r.dayPriceXof) || r.dayPriceXof < 0) throw new ApiError(ERR.VALIDATION, 'Prix invalide (nombre entier de francs).', 400);
     }

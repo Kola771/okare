@@ -15,14 +15,14 @@
 
 | Endpoint | Statut | Description |
 |---|---|---|
-| `POST /api/v1/auth/register` | 🔧 | Inscription (phone + password, argon2). Appliquer `PASSWORD_RULES` (8 car, 1 maj, 1 chiffre, 1 spécial). Retourner `Me` + cookie JWT httpOnly. |
-| `POST /api/v1/auth/login` | 🔧 | Connexion. Retourner `Me` (phoneMasked, role, homeZoneId/Name, stats {contacts, favorites, reviews}, hasGoogle). Créer une session dans `sessions`. |
-| `POST /api/v1/auth/logout` | 🔧 | Déconnexion. Révoquer la session dans `sessions`. |
-| `GET /api/v1/auth/me` | 🔧 | Profil utilisateur connecté → retourner exactement `Me`. |
+| `POST /api/v1/auth/register` | ✅ INTÉGRÉ | Inscription (phone + password, argon2). `PASSWORD_RULES` appliquées. |
+| `POST /api/v1/auth/login` | ✅ INTÉGRÉ | Connexion. Retourne `Me` + cookie JWT httpOnly. |
+| `POST /api/v1/auth/logout` | ✅ INTÉGRÉ | Déconnexion. Session révoquée. |
+| `GET /api/v1/auth/me` | ✅ INTÉGRÉ | Profil utilisateur connecté. |
 | `PATCH /api/v1/auth/me` | 🔧 | Modifier : fullName, email, homeZoneId, budgetMaxXof, notifyFavorites, askFollowUp, notifyNews. |
 | `DELETE /api/v1/auth/me` | ❌ | Soft-delete du compte + suppression favoris + déconnexion. |
 | `POST /api/v1/auth/forgot-password` | ❌ | Phase 2 (simuler `{ ok: true }`). |
-| `GET /api/v1/auth/google` | ❌ | OAuth Google. Phase 2. |
+| `GET /api/v1/auth/google` | ❌ | OAuth Google. Phase 2 (bouton affiché mais non cliquable). |
 
 **Vues concernées** : `/login`, `/account`, toutes les pages authentifiées.
 
@@ -412,31 +412,36 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 ### 4.6 — `/dashboard/zones` (Zones — DB5)
 
-**Page** : `app/dashboard/zones/page.tsx`
+**Page** : `app/dashboard/zones/page.tsx` + `app/dashboard/geography/[countryId]/[cityId]/page.tsx`
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `listZonesAdmin` | `GET /api/v1/zones` | 🔧 | Existe. **Enrichir** : calculer `neighborhoods[]`, `points` (count), `center`, `slots`. |
-| `createZone` | `POST /api/v1/zones` | ✅ | Existe. |
-| `updateZone` | `PATCH /api/v1/zones/:id` | ✅ | Existe. |
-| `setZoneActive` | `PATCH /api/v1/zones/:id` | ✅ | Via l'update (champ `isActive`). |
-| `getPriceGrid` | `GET /api/v1/price-grid` | ✅ | Existe. |
-| `savePriceGrid` | `PATCH /api/v1/price-grid` | ✅ | Existe. |
+| `listZonesAdmin` | `GET /api/v1/zones` | ✅ INTÉGRÉ | Branché sur l'API. Cache-busting `_t` ajouté. |
+| `createZone` | `POST /api/v1/zones` | ✅ INTÉGRÉ | Résolution catégorie A/B/C → UUID via `GET /zone-categories?cityId=`. |
+| `updateZone` | `PATCH /api/v1/zones/:id` | ✅ INTÉGRÉ | Branché sur l'API. |
+| `deleteZone` | `DELETE /api/v1/zones/:id` | ✅ INTÉGRÉ | Ajouté avec Sheet de confirmation. |
+| `setZoneActive` | `PATCH /api/v1/zones/:id` | ✅ INTÉGRÉ | Via l'update (champ `isActive`). |
+| `getPriceGrid` | `GET /api/v1/price-grid` | ⏳ | Encore sur données fictives. |
+| `savePriceGrid` | `PATCH /api/v1/price-grid` | ⏳ | Encore sur données fictives. |
 
 ---
 
 ### 4.7 — `/dashboard/geography` (Pays, villes, quartiers)
 
-**Page** : `app/dashboard/geography/page.tsx`
+**Pages** : `geography/page.tsx` → `[countryId]/page.tsx` → `[countryId]/[cityId]/page.tsx` → `.../neighborhoods/page.tsx`
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getGeography` | `GET /api/v1/admin/geography` | ❌ | **Créer** : vue composée (pays + villes + zones + quartiers avec compteurs). |
-| `createCountry` | `POST /api/v1/countries` | ✅ | Existe. |
-| `createCity` | `POST /api/v1/cities` | ✅ | Existe. Doit aussi créer les 3 catégories A/B/C pour la ville. |
-| `setCityActive` | `PATCH /api/v1/cities/:id` | ✅ | Via l'update. |
-| `saveNeighborhood` | `POST/PATCH /api/v1/neighborhoods` | ✅ | Existe. |
-| `deleteNeighborhood` | `DELETE /api/v1/neighborhoods/:id` | ✅ | Existe. Vérifier qu'aucun POS n'utilise ce quartier. |
+| `getGeography` | `GET /api/v1/admin/geography` | ✅ INTÉGRÉ | Vue composée pays + villes + zones + quartiers. |
+| `createCountry` | `POST /api/v1/countries` | ✅ INTÉGRÉ | |
+| `updateCountry` | `PATCH /api/v1/countries/:id` | ✅ INTÉGRÉ | |
+| `deleteCountry` | `DELETE /api/v1/countries/:id` | ✅ INTÉGRÉ | Avec Sheet de confirmation. |
+| `createCity` | `POST /api/v1/cities` | ✅ INTÉGRÉ | |
+| `updateCity` | `PATCH /api/v1/cities/:id` | ✅ INTÉGRÉ | |
+| `deleteCity` | `DELETE /api/v1/cities/:id` | ✅ INTÉGRÉ | Avec Sheet de confirmation. |
+| `setCityActive` | `PATCH /api/v1/cities/:id` | ✅ INTÉGRÉ | Via l'update. |
+| `saveNeighborhood` | `POST/PATCH /api/v1/neighborhoods` | ✅ INTÉGRÉ | |
+| `deleteNeighborhood` | `DELETE /api/v1/neighborhoods/:id` | ✅ INTÉGRÉ | Sheet de confirmation (plus de `confirm()` natif). |
 
 ---
 
@@ -457,12 +462,12 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `listUsers` | `GET /api/v1/admin/users` | ❌ | **Créer un `UsersAdminController`** : liste avec `phone` (masqué), `role`, `scope`, `lastSeen`, `blocked`, `totp`. |
-| `createUser` | `POST /api/v1/admin/users` | ❌ | **Créer** : un compte sans mot de passe (sera défini à la première connexion). |
-| `updateUser` | `PATCH /api/v1/admin/users/:id` | ❌ | **Créer** : modifier fullName, phone, email, role. |
-| `deleteUser` | `DELETE /api/v1/admin/users/:id` | ❌ | **Créer** : soft-delete. |
-| `setUserBlocked` | `PATCH /api/v1/admin/users/:id/block` | ❌ | **Créer**. |
-| `setUserRole` | `PATCH /api/v1/admin/users/:id/role` | ❌ | **Créer** (SUPER_ADMIN only). Corps `{ role }` : un seul rôle par personne. |
+| `listUsers` | `GET /api/v1/admin/users` | ✅ INTÉGRÉ | Liste avec phone, role, scope, lastSeen, blocked. |
+| `createUser` | `POST /api/v1/admin/users` | ✅ INTÉGRÉ | |
+| `updateUser` | `PATCH /api/v1/admin/users/:id` | ✅ INTÉGRÉ | |
+| `deleteUser` | `DELETE /api/v1/admin/users/:id` | ✅ INTÉGRÉ | Super-admin requis pour supprimer un super-admin. |
+| `setUserBlocked` | `PATCH /api/v1/admin/users/:id/block` | ✅ INTÉGRÉ | |
+| `setUserRole` | `PATCH /api/v1/admin/users/:id/role` | ✅ INTÉGRÉ | Un seul rôle par personne. |
 
 ---
 
