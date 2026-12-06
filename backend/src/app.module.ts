@@ -46,6 +46,8 @@ import { SubscriptionLaunchesModule } from './subscription-launches/subscription
 import { VendorNoticesModule } from './vendor-notices/vendor-notices.module';
 import { RolePermissionsModule } from './role-permissions/role-permissions.module';
 import { SessionsModule } from './sessions/sessions.module';
+import { UsersAdminModule } from './users-admin/users-admin.module';
+import { GeographyAdminModule } from './geography-admin/geography-admin.module';
 
 @Module({
   imports: [
@@ -93,6 +95,8 @@ import { SessionsModule } from './sessions/sessions.module';
     VendorNoticesModule,
     RolePermissionsModule,
     SessionsModule,
+    UsersAdminModule,
+    GeographyAdminModule,
   ],
   providers: [
     {

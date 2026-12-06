@@ -1,0 +1,23 @@
+import { Controller, Get, UseGuards } from '@nestjs/common';
+import { GeographyAdminService } from './geography-admin.service';
+import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
+import { RolesGuard } from '@/auth/guards/roles.guard';
+import { Roles } from '@/auth/decorators/roles.decorator';
+import { Role } from '@/entities/user.entity';
+
+/**
+ * Géographie composée — /api/v1/admin/geography
+ *
+ * GET / → pays + villes + zones + quartiers avec compteurs (admin, super-admin).
+ */
+@Controller('admin/geography')
+@UseGuards(JwtAuthGuard, RolesGuard)
+export class GeographyAdminController {
+  constructor(private readonly service: GeographyAdminService) {}
+
+  @Get()
+  @Roles(Role.ADMIN, Role.SUPER_ADMIN, Role.FIELD_AGENT)
+  getGeography() {
+    return this.service.getGeography();
+  }
+}
