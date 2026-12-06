@@ -13,7 +13,7 @@ import { ApiError, ERR } from '../errors';
 import { api } from './http';
 import { audit } from './mock/manage';
 import { persist, simulate } from './mock/runtime';
-import { requireTeam, rolePermissionTable } from './mock/team';
+import { requireTeam } from './mock/team';
 
 /* ------------------------------------------------------------------ */
 /*  UTILISATEURS — branchés sur l'API NestJS /admin/users              */
@@ -50,29 +50,28 @@ export function setUserRole(userId: string, role: Role): Promise<{ ok: true }> {
 }
 
 /* ------------------------------------------------------------------ */
-/*  RÔLES — encore sur données fictives                                */
+/*  RÔLES — branchés sur l'API NestJS /role-permissions                */
 /* ------------------------------------------------------------------ */
 
-export function getRolePermissions(): Promise<Record<Permission, Role[]>> {
-  return simulate(() => {
-    requireTeam('audit.read');
-    return (rolePermissionTable() as Record<Permission, Role[]> | undefined) ?? { ...DEFAULT_PERMISSIONS };
-  });
+interface RolePermissionRow { role: Role; permission: string; granted: boolean }
+
+export async function getRolePermissions(): Promise<Record<Permission, Role[]>> {
+  const rows = await api<RolePermissionRow[]>('/role-permissions', { query: { _t: Date.now() } });
+  const table: Record<string, Set<Role>> = {};
+  for (const [perm, roles] of Object.entries(DEFAULT_PERMISSIONS)) table[perm] = new Set(roles);
+  for (const r of rows) {
+    if (!table[r.permission]) table[r.permission] = new Set();
+    if (r.granted) table[r.permission].add(r.role);
+    else table[r.permission].delete(r.role);
+  }
+  const result: Record<string, Role[]> = {};
+  for (const [perm, set] of Object.entries(table)) result[perm] = [...set];
+  return result as Record<Permission, Role[]>;
 }
 
-export function setRolePermission(role: Role, perm: Permission, granted: boolean): Promise<{ ok: true }> {
-  return simulate(() => {
-    const { user } = requireTeam('permission.manage');
-    const table = { ...((rolePermissionTable() as Record<Permission, Role[]> | undefined) ?? DEFAULT_PERMISSIONS) };
-    const cur = new Set(table[perm]);
-    if (granted) cur.add(role);
-    else cur.delete(role);
-    table[perm] = [...cur];
-    db.settings['rolePermissions'] = table;
-    audit(user, 'permission.update', 'RolePermission', user.id, null, { role, perm, granted });
-    persist();
-    return { ok: true as const };
-  });
+export async function setRolePermission(role: Role, perm: Permission, granted: boolean): Promise<{ ok: true }> {
+  await api<RolePermissionRow>('/role-permissions', { method: 'POST', body: { role, permission: perm, granted } });
+  return { ok: true as const };
 }
 
 /* ------------------------------------------------------------------ */

@@ -477,8 +477,8 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getRolePermissions` | `GET /api/v1/role-permissions` | ✅ | Existe. **Adapter** le format : le frontend attend `{ 'pos.read.public': ['CLIENT', 'VENDOR', …] }` (permission → rôles qui l'ont). |
-| `setRolePermission` | `POST/DELETE /api/v1/role-permissions` | ✅ | Existe. |
+| `getRolePermissions` | `GET /api/v1/role-permissions` | ✅ INTÉGRÉ | Liste plate `{role, permission, granted}[]` transformée en `Record<Permission, Role[]>` (fusion avec `DEFAULT_PERMISSIONS`). |
+| `setRolePermission` | `POST /api/v1/role-permissions` | ✅ INTÉGRÉ | Envoie `{role, permission, granted}`. SUPER_ADMIN only. |
 
 ---
 
@@ -525,6 +525,21 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 | `getSettings` | `GET /api/v1/settings` | ✅ | Existe. **Adapter** : retourner un objet fusionné au lieu de lignes clé/valeur. |
 | `saveSettings` | `PATCH /api/v1/settings` | ✅ | Existe. Accepter un objet et éclater en lignes clé/valeur. |
 
+#### Activation des abonnements (bouton « Activer les abonnements » sur le dashboard)
+
+Le bouton déclenche le passage du mode **lancement gratuit** au mode **abonnements actifs**. Concrètement :
+- Tous les vendeurs dont l'ancienneté (date de publication du 1er POS) ≥ seuil choisi (`minVendorAgeDays` : 15/30/60 j) deviennent redevables.
+- Un préavis (`noticeDays` : 3/7/14 j) est envoyé avant la baisse de visibilité des POS non payés.
+- Le message d'annonce (`announceTemplate`) est envoyé à chaque vendeur concerné (WhatsApp ou e-mail selon `vendorChannel`).
+
+| Endpoint nécessaire | Statut | Description |
+|---|---|---|
+| `POST /api/v1/subscriptions/activate` | ❌ | **Créer** : passe `subscriptionsEnabled = true` dans les settings, calcule les vendeurs éligibles (ancienneté ≥ seuil), crée un `subscription` par vendeur + un `vendor-notice` (préavis), envoie le message d'annonce. SUPER_ADMIN only. |
+| `GET /api/v1/subscriptions/preview` | ❌ | **Créer** : retourne le nombre de vendeurs qui seraient touchés avec le seuil actuel (pour afficher un récap avant activation). |
+| `POST /api/v1/vendor-notices` | ❌ | **Créer** : envoi de notifications individuelles aux vendeurs (WhatsApp Business API ou e-mail). |
+| `GET /api/v1/subscriptions` | ❌ | **Créer** : liste des abonnements (vendeur, statut, date échéance, paiement). |
+| `PATCH /api/v1/subscriptions/:id` | ❌ | **Créer** : modifier un abonnement (prolonger, suspendre). |
+
 ---
 
 ### 4.15 — `/dashboard/more` (Plus)
@@ -545,8 +560,8 @@ Le super-admin a toutes les permissions de l'admin, plus :
 
 | Fonction | Endpoint | Statut | Restriction |
 |---|---|---|---|
-| `setUserRole` | `PATCH /api/v1/admin/users/:id/role` | ❌ | `SUPER_ADMIN` only (permission `role.assign`). |
-| `setRolePermission` | `POST /api/v1/role-permissions` | ✅ | `SUPER_ADMIN` only (permission `permission.manage`). |
+| `setUserRole` | `PATCH /api/v1/admin/users/:id/role` | ✅ INTÉGRÉ | `SUPER_ADMIN` only (permission `role.assign`). |
+| `setRolePermission` | `POST /api/v1/role-permissions` | ✅ INTÉGRÉ | `SUPER_ADMIN` only (permission `permission.manage`). |
 | `saveSettings` | `PATCH /api/v1/settings` | ✅ | `SUPER_ADMIN` only (permission `settings.manage`). |
 | Soft-delete / restore POS | `DELETE/PATCH /api/v1/points-of-sale/:id` | ✅ | Déjà restreint dans le contrôleur. |
 
