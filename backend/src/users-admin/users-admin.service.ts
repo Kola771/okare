@@ -90,6 +90,7 @@ export class UsersAdminService {
       }
       const user = this.userRepo.create({ fullName: dto.fullName, phone: dto.phone ?? null, email: dto.email ?? null, role: dto.role });
       const saved = await this.userRepo.save(user);
+      if (dto.role === Role.VENDOR) await this.ensureVendor(saved, caller.id);
       await this.audit(caller, 'user.create', 'User', saved.id, null, { fullName: dto.fullName, role: dto.role });
       return { id: saved.id };
     } catch (error) {
@@ -164,6 +165,7 @@ export class UsersAdminService {
       const before = user.role;
       user.role = role;
       await this.userRepo.save(user);
+      if (role === Role.VENDOR) await this.ensureVendor(user, caller.id);
       await this.audit(caller, 'role.assign', 'User', id, { role: before }, { role });
       return { ok: true };
     } catch (error) {
@@ -171,6 +173,18 @@ export class UsersAdminService {
       this.logger.error(`Erreur setRole ${id}`, error);
       throw new InternalServerErrorException('Impossible de modifier le rôle.');
     }
+  }
+
+  private async ensureVendor(user: User, createdById: string): Promise<void> {
+    const existing = await this.vendorRepo.findOne({ where: { userId: user.id } });
+    if (existing) return;
+    await this.vendorRepo.save(this.vendorRepo.create({
+      displayName: user.fullName ?? 'Vendeur',
+      contactPhone: user.phone ?? '',
+      email: user.email ?? null,
+      userId: user.id,
+      createdById,
+    }));
   }
 
   private async findUser(id: string): Promise<User> {
