@@ -101,10 +101,13 @@ export async function saveDish(posId: string, dishId: string | null, input: Dish
       await api(`/daily-specials/${existing.id}`, { method: 'DELETE' });
     }
   }
-  if (input.photo) {
-    await apiUpload(`/media/upload/DISH/${id}`, input.photo, 'plat.jpg');
-  }
   return { id };
+}
+
+/** Upload photo d'un plat — appel séparé pour éviter de passer la data URL dans l'objet DishInput. */
+export async function uploadDishPhoto(dishId: string, dataUrl: string): Promise<{ ok: true }> {
+  await apiUpload(`/media/upload/DISH/${dishId}`, dataUrl, 'plat.jpg');
+  return { ok: true };
 }
 
 export type DishAction = 'publish' | 'hold' | 'sold-out' | 'back-in-stock' | 'delete' | 'special-on' | 'special-off';

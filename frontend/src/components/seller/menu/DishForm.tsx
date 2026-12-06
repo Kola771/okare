@@ -4,7 +4,7 @@
 import { Camera, Trash2, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
-import { dishAction, errorMessage, getDishCategories, getMenu, isApiError, saveDish, type MenuDish } from '@/lib/api';
+import { dishAction, errorMessage, getDishCategories, getMenu, isApiError, saveDish, uploadDishPhoto, type MenuDish } from '@/lib/api';
 import { btn, PageHead, Panel } from '@/components/admin/AdminParts';
 import { useApi } from '@/components/admin/useApi';
 import { useToast } from '@/components/providers/ToastProvider';
@@ -75,8 +75,9 @@ function Form({ posId, back, dish, categories }: { posId: string; back: string; 
     setErrors({});
     try {
       const isNewPhoto = photo?.startsWith('data:') ? photo : undefined;
-      await saveDish(posId, dish?.id ?? null, { name, priceXof: Number(price.replace(/\s/g, '')), moment, categoryId: categoryId || null,
-        description, isSpecial: special, available, photo: isNewPhoto });
+      const { id } = await saveDish(posId, dish?.id ?? null, { name, priceXof: Number(price.replace(/\s/g, '')), moment, categoryId: categoryId || null,
+        description, isSpecial: special, available });
+      if (isNewPhoto) await uploadDishPhoto(id, isNewPhoto);
       toast(dish ? 'Plat enregistré' : 'Plat publié', 'success');
       router.push(back);
     } catch (e) {

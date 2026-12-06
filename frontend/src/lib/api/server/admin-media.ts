@@ -7,9 +7,13 @@ import { db } from '@/mocks';
 import type { MediaKind, MockMedia } from '@/mocks/media';
 import { isTeam } from '@/shared/permissions';
 import { ApiError, ERR } from '../errors';
+import { api, apiUpload } from './http';
 import { assertPos, audit } from './mock/manage';
 import { newId, requireUser, simulate } from './mock/runtime';
 import { requireTeam } from './mock/team';
+
+const UPLOAD_ROOT = (process.env.OKARE_API_URL ?? '').replace(/\/api\/v1\/?$/, '') + '/uploads';
+interface MediaApiRow { id: string; ownerId: string; variants: Record<string, string>; status: string }
 
 export type MediaState = 'PUBLISHED' | 'TO_REVIEW' | 'PROCESSING' | 'REJECTED';
 export interface MediaRow {
@@ -94,14 +98,10 @@ export function deleteMedia(id: string): Promise<{ ok: true }> {
   });
 }
 
-/** Ajoute une photo à un point (façade = photo de l'entrée). Envoyée par un vendeur : relue avant publication. */
-/** `byTeam` : envoyée depuis le dashboard ; une photo d'un compte d'équipe est de toute façon publiée sans relecture. */
-export function addPosPhoto(posId: string, kind: 'FACADE' | 'OTHER', dataUrl: string, fileName = 'photo.jpg', byTeam = false): Promise<{ id: string; review: boolean }> {
-  return simulate(() => {
-    const { pos } = assertPos(posId, 'pos.update');
-    const user = requireUser();
-    return storePhoto(pos.id, kind, dataUrl, fileName, user.id, byTeam || isTeam(user.role));
-  });
+/** Ajoute une photo à un point via l'API backend (upload multipart). */
+export async function addPosPhoto(posId: string, _kind: 'FACADE' | 'OTHER', dataUrl: string, fileName = 'photo.jpg', _byTeam = false): Promise<{ id: string; review: boolean }> {
+  const result = await apiUpload<{ id: string }>(`/media/upload/POS/${posId}`, dataUrl, fileName);
+  return { id: result.id, review: false };
 }
 
 /** Utilisé aussi par la création d'un point (pos-create). */
@@ -127,14 +127,16 @@ export function coverOf(posId: string): { src: string; pending: boolean } | null
   return m?.variants.card ? { src: m.variants.card, pending: m.review === 'PENDING' } : null;
 }
 
-export function getPosCover(posId: string): Promise<{ src: string; pending: boolean } | null> {
-  return simulate(() => coverOf(assertPos(posId, 'pos.update').pos.id));
+export async function getPosCover(posId: string): Promise<{ src: string; pending: boolean } | null> {
+  const photos = await api<MediaApiRow[]>(`/media/owner/POS/${posId}`).catch(() => []);
+  const cover = photos.find((m) => m.status === 'READY');
+  if (!cover?.variants?.medium) return null;
+  return { src: `${UPLOAD_ROOT}/${cover.variants.medium}`, pending: false };
 }
 
-export function removePosCover(posId: string): Promise<{ ok: true }> {
-  return simulate(() => {
-    const { pos } = assertPos(posId, 'pos.update');
-    pos.coverMediaId = null;
-    return { ok: true as const };
-  });
+export async function removePosCover(posId: string): Promise<{ ok: true }> {
+  const photos = await api<MediaApiRow[]>(`/media/owner/POS/${posId}`).catch(() => []);
+  const cover = photos.find((m) => m.status === 'READY');
+  if (cover) await api(`/media/${cover.id}`, { method: 'DELETE' });
+  return { ok: true };
 }
