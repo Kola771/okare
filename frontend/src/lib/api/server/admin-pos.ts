@@ -4,14 +4,13 @@
  */
 import 'server-only';
 import { db } from '@/mocks';
-import { addDays, businessDate, daysInclusive } from '@/shared/time';
 import type { PosStatus, PosType } from '@/shared/enums';
 import type { ManagedPos } from '../seller-dto';
 import { ApiError, ERR } from '../errors';
-import { assertPos, audit, contactsBetween, managedPos } from './mock/manage';
+import { api } from './http';
+import { assertPos, audit, managedPos } from './mock/manage';
 import { mockNow, persist, simulate } from './mock/runtime';
 import { inScope, requireTeam } from './mock/team';
-import { vendorAdLabel } from './admin-sheet';
 import { inPeriod, posInPlace, zonesOf } from './mock/filters';
 import type { TeamFilter } from '@/shared/team-filter';
 
@@ -70,24 +69,38 @@ export interface AdminVendorRow {
   hasAccount: boolean; agentName: string | null; ageDays: number; contacts30: number; mainPosId: string | null; adLabel: string;
 }
 
-/** `f` : vendeurs ayant un point dans le lieu choisi, arrivés (première publication) dans la période. */
-export function listVendors(f: TeamFilter = {}): Promise<AdminVendorRow[]> {
-  return simulate(() => {
-    const { zoneIds } = requireTeam('pos.update');
-    const zones = zonesOf(f);
-    const today = businessDate(mockNow());
-    return db.vendors.filter((v) => !v.deletedAt).map((v) => {
-      const pts = db.pointsOfSale.filter((p) => p.vendorId === v.id && !p.deletedAt);
-      return {
-        id: v.id, name: v.displayName, contactName: v.contactName, phone: v.contactPhone, points: pts.map((p) => ({ id: p.id, name: p.name })),
-        hasAccount: !!v.userId, agentName: db.users.find((u) => u.id === v.followedById)?.fullName ?? null,
-        ageDays: v.firstPublishedAt ? daysInclusive(businessDate(new Date(v.firstPublishedAt)), today) - 1 : 0,
-        contacts30: pts.reduce((n, p) => n + contactsBetween(p.id, addDays(today, -30), addDays(today, -1)), 0), mainPosId: v.mainPosId,
-        adLabel: vendorAdLabel(v.id),
-        zoneOk: pts.some((p) => (zoneIds === null || zoneIds.includes(p.zoneId)) && posInPlace(p, f, zones)) && inPeriod(v.firstPublishedAt ?? v.createdAt, f),
-      };
-    }).filter((v) => v.zoneOk).map(({ zoneOk: _z, ...v }) => v).sort((a, b) => b.contacts30 - a.contacts30);
-  });
+interface VendorApiRow {
+  id: string; displayName: string; contactName: string | null; contactPhone: string;
+  userId: string | null; followedById: string | null; mainPosId: string | null;
+  firstPublishedAt: string | null; createdAt: string;
+  user: { id: string; fullName: string } | null;
+}
+
+interface PosApiRow { id: string; name: string; vendorId: string | null }
+
+export async function listVendors(_f: TeamFilter = {}): Promise<AdminVendorRow[]> {
+  const [vendors, allPos] = await Promise.all([
+    api<VendorApiRow[]>('/vendors', { query: { _t: Date.now() } }),
+    api<PosApiRow[]>('/points-of-sale', { query: { _t: Date.now() } }),
+  ]);
+  const posByVendor = new Map<string, { id: string; name: string }[]>();
+  for (const p of allPos) {
+    if (!p.vendorId) continue;
+    const arr = posByVendor.get(p.vendorId) ?? [];
+    arr.push({ id: p.id, name: p.name });
+    posByVendor.set(p.vendorId, arr);
+  }
+  const now = Date.now();
+  return vendors.map((v) => ({
+    id: v.id, name: v.displayName, contactName: v.contactName, phone: v.contactPhone,
+    points: posByVendor.get(v.id) ?? [],
+    hasAccount: !!v.userId,
+    agentName: null,
+    ageDays: v.firstPublishedAt ? Math.max(0, Math.floor((now - new Date(v.firstPublishedAt).getTime()) / 86_400_000)) : 0,
+    contacts30: 0,
+    mainPosId: v.mainPosId,
+    adLabel: '—',
+  })).sort((a, b) => b.points.length - a.points.length);
 }
 
 /** Historique d'un point de vente (journal d'audit filtré) — onglet « Historique » de DB3. */

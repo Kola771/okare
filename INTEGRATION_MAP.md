@@ -395,7 +395,7 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `listVendors` | `GET /api/v1/admin/vendors?from=&to=&zone=&city=` | 🔧 | CRUD existe. **Enrichir** : calculer `points[]`, `hasAccount`, `agentName`, `ageDays`, `contacts30`, `mainPosId`, `adLabel`. |
+| `listVendors` | `GET /api/v1/vendors` + `GET /api/v1/points-of-sale` | ✅ INTÉGRÉ | Appelle les 2 endpoints, calcule `points[]`, `hasAccount`, `ageDays`, `mainPosId` côté frontend. `agentName`, `contacts30`, `adLabel` restent à enrichir côté backend. |
 | Import XLS | `POST /api/v1/vendors/import` | ✅ | Fait. |
 
 ---
@@ -628,7 +628,7 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 | 34 | `GET /admin/pos` (enrichi) | 🔧 adapter |
 | 35 | `GET /points-of-sale/:id/sheet` | ❌ créer |
 | 36 | `POST /points-of-sale/:id/moderate` | ❌ créer |
-| 37 | `GET /admin/vendors` (enrichi) | 🔧 adapter |
+| 37 | `GET /vendors` + `GET /points-of-sale` | ✅ INTÉGRÉ |
 | 38 | `GET /admin/geography` | ❌ créer |
 | 39 | `GET /admin/users` | ❌ créer |
 | 40 | `POST /admin/users` | ❌ créer |
