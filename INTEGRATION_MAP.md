@@ -264,11 +264,11 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getMenu` | `GET /api/v1/dishes/pos/:posId` | ✅ | **Adapter** : ajouter `isSpecial`, `isSoldOut`, `specialYesterday`, `illustrationKey` (jointure dish_categories + daily_specials). |
-| `saveDish` | `POST/PATCH /api/v1/dishes` | ✅ | **Adapter** : gérer `isSpecial` → insertion/suppression dans `daily_specials`, et `available` → `soldOutOn`. |
-| `dishAction` | `POST /api/v1/dishes/:id/action` | ❌ | **Créer** : un seul endpoint pour publish/hold/sold-out/back-in-stock/delete/special-on/special-off. |
-| `repeatYesterdaySpecials` | `POST /api/v1/points-of-sale/:id/repeat-specials` | ❌ | **Créer** : copie les plats du jour d'hier vers aujourd'hui (max 3). |
-| `markPricesChecked` | `PATCH /api/v1/points-of-sale/:id/prices-checked` | ❌ | **Créer** : met à jour `pricesCheckedAt`, incrémente `version`. |
+| `getMenu` | `GET /api/v1/dishes/pos/:posId` + `GET /daily-specials/pos/:posId/date/:date` + `GET /dish-categories` | ✅ INTÉGRÉ | Compose `MenuDish[]` depuis 3 appels API (plats + specials today/yesterday + catégories pour `illustrationKey`). |
+| `saveDish` | `POST/PATCH /api/v1/dishes` + `POST/DELETE /api/v1/daily-specials` | ✅ INTÉGRÉ | Crée/modifie le plat puis gère `isSpecial` via daily-specials et `soldOutOn` via le DTO. |
+| `dishAction` | `PATCH/DELETE /api/v1/dishes/:id` + `POST/DELETE /api/v1/daily-specials` | ✅ INTÉGRÉ | Compose les bonnes requêtes selon l'action (publish, hold, sold-out, back-in-stock, delete, special-on, special-off). |
+| `repeatYesterdaySpecials` | `GET /api/v1/daily-specials/pos/:posId/date/:date` + `POST /api/v1/daily-specials` | ✅ INTÉGRÉ | Lit les specials d'hier, crée ceux d'aujourd'hui (max 3). |
+| `markPricesChecked` | `PATCH /api/v1/points-of-sale/:id/prices-checked` | ❌ | **Créer** : met à jour `pricesCheckedAt`, incrémente `version`. Reste mock. |
 
 ---
 
@@ -279,7 +279,7 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
 | `getDish` | `GET /api/v1/dishes/:id` | ✅ | Existe. |
-| `getDishCategories` | `GET /api/v1/dish-categories` | 🔧 | Rendre public. |
+| `getDishCategories` | `GET /api/v1/dish-categories` | ✅ INTÉGRÉ | Appel API avec fallback mock. Public (pas de auth guard sur GET). |
 
 ---
 
@@ -389,7 +389,7 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 | `deletePos` | `DELETE /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Soft-delete via l'API. |
 | `getPosAds` | `GET /api/v1/subscriptions?posId=` | 🔧 | CRUD existe. Reste mock (données d'exemple). |
 | `getPosHistory` | `GET /api/v1/audit-logs?entityId=:posId` | 🔧 | CRUD existe. Reste mock. |
-| Menu (getMenu, saveDish, etc.) | — | mock | Menu, plats du jour, horaires restent mock. |
+| Menu (getMenu, saveDish, dishAction, repeatYesterdaySpecials) | `GET/POST/PATCH/DELETE /dishes` + `/daily-specials` + `/dish-categories` | ✅ INTÉGRÉ | Menu complet branché sur l'API. Horaires (`saveOpeningHours`, `setDayStatus`) restent mock. |
 | Photos | `GET/POST/DELETE /api/v1/media/…` | 🔧 | CRUD media existe. Upload via `StorageService` (Sharp). |
 
 ---

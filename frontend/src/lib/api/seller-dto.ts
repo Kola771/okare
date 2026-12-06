@@ -62,6 +62,7 @@ export interface MenuDish {
   isSpecial: boolean;
   isSoldOut: boolean;
   illustrationKey: string | null;
+  photoUrl: string | null;
   specialYesterday: boolean;
 }
 
@@ -73,6 +74,7 @@ export interface DishInput {
   description?: string | null;
   isSpecial?: boolean;
   available?: boolean;
+  photo?: string | null;
 }
 
 export interface StatsReport {
