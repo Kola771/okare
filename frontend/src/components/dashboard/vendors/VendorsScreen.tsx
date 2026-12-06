@@ -5,6 +5,7 @@ import { Phone, SquareCheck, Star, Users } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { createShareLink, errorMessage, listTeamPos, listVendors, type AdminVendorRow, type Geography } from '@/lib/api';
+import { downloadCsv } from '@/lib/csv';
 import { btn, PageHead, Panel, Pill, StatCard } from '@/components/admin/AdminParts';
 import { Avatar, Card, Crumbs } from '@/components/admin/Card';
 import { FiltersBar } from '../filters/FiltersBar';
@@ -42,7 +43,11 @@ export function VendorsScreen({ initial, geo }: { initial: AdminVendorRow[]; geo
         <Crumbs items={['Terrain', 'Vendeurs']} />
         <PageHead title="Vendeurs" sub="Un vendeur peut avoir plusieurs points de vente. L’ancienneté décide s’il peut payer une mise en avant."
           actions={<>
-            <button type="button" className={btn.secondary} onClick={() => toast('Export CSV : branché avec le backend.')}>Exporter</button>
+            <button type="button" className={btn.secondary} onClick={() => {
+              const hdrs = ['Vendeur', 'Téléphone', 'Points', 'Compte', 'Agent référent', 'Ancienneté (j)', 'Mise en avant', 'Contacts 30 j'];
+              const data = rows.map((x) => [x.contactName ?? x.name, x.phone, String(x.points.length), x.hasAccount ? 'Oui' : 'Non', x.agentName ?? '', String(x.ageDays), x.adLabel, String(x.contacts30)]);
+              downloadCsv(`vendeurs-${new Date().toISOString().slice(0, 10)}.csv`, hdrs, data);
+            }}>Exporter</button>
             <ImportVendorsButton />
           </>} />
       </div>
