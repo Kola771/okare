@@ -129,6 +129,9 @@ export class UsersAdminService {
     try {
       if (id === caller.id) throw new ForbiddenException('Tu ne peux pas supprimer ton propre compte.');
       const user = await this.findUser(id);
+      if (user.role === Role.SUPER_ADMIN && caller.role !== Role.SUPER_ADMIN) {
+        throw new ForbiddenException('Seul un super-admin peut supprimer un autre super-admin.');
+      }
       await this.userRepo.softRemove(user);
       await this.audit(caller, 'user.delete', 'User', id, null, null);
       return { ok: true };
