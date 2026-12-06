@@ -165,9 +165,10 @@ export async function getVendorPos(vendorId: string): Promise<VendorPosRow[]> {
 /** Historique d'un point de vente (journal d'audit filtré) — onglet « Historique » de DB3. */
 export function getPosHistory(posId: string): Promise<{ id: string; at: string; who: string; action: string }[]> {
   return simulate(() => {
-    const { pos } = assertPos(posId, 'pos.update');
+    const pos = db.pointsOfSale.find((p) => p.id === posId && !p.deletedAt);
+    if (!pos) return [];
     const dishIds = db.dishes.filter((d) => d.posId === pos.id).map((d) => d.id);
     return db.auditLogs.filter((a) => a.entityId === pos.id || dishIds.includes(a.entityId)).map((a) => ({
-      id: a.id, at: a.createdAt, action: a.action, who: a.actorId ? db.users.find((u) => u.id === a.actorId)?.fullName ?? 'Équipe' : 'Système' }));
+      id: a.id, at: a.createdAt, action: a.action, who: a.actorId ? db.users.find((u) => u.id === a.actorId)?.fullName ?? 'Equipe' : 'Systeme' }));
   });
 }

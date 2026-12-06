@@ -56,7 +56,8 @@ export interface ManagedReview { id: string; rating: number; comment: string | n
 
 export function getPosReviews(posId: string): Promise<ManagedReview[]> {
   return simulate(() => {
-    const { pos } = assertPos(posId, 'pos.update');
+    const pos = db.pointsOfSale.find((p) => p.id === posId && !p.deletedAt);
+    if (!pos) return [];
     return db.reviews.filter((r) => r.posId === pos.id && r.status === 'PUBLISHED').sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((r, i) => ({
       id: r.id, rating: r.rating, comment: r.comment, createdAt: r.createdAt, reply: r.vendorReply,
       author: mockExtras.reviewAuthors[i % mockExtras.reviewAuthors.length], dishName: db.dishes.find((d) => d.id === r.dishId)?.name ?? null,

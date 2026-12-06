@@ -25,7 +25,8 @@ export async function getManagedPos(posId: string): Promise<ManagedPos> {
 
 export function getMenu(posId: string): Promise<MenuDish[]> {
   return simulate(() => {
-    const { pos } = assertPos(posId, 'dish.manage');
+    const pos = db.pointsOfSale.find((p) => p.id === posId && !p.deletedAt);
+    if (!pos) return [];
     const today = businessDate(mockNow());
     const yesterday = addDays(today, -1);
     return db.dishes.filter((d) => d.posId === pos.id && !d.deletedAt).sort((a, b) => a.sortOrder - b.sortOrder).map((d) => ({
