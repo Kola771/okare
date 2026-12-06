@@ -35,7 +35,7 @@ export interface FullPosApi {
   responseRate: number | null; ratingAvg: number | null; ratingCount: number;
   vendorId: string;
   vendor: { id: string; displayName: string; contactName: string | null; contactPhone: string; userId: string | null; mainPosId: string | null } | null;
-  zone: { id: string; name: string; category: { code: string } | null } | null;
+  zone: { id: string; name: string; cityId: string; city?: { id: string; countryId: string } | null; category: { code: string } | null } | null;
 }
 
 export function mapToManagedPos(p: FullPosApi): ManagedPos {
@@ -59,9 +59,17 @@ function staleDays(d: string | null): number | null {
   return Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 86_400_000));
 }
 
-export async function listTeamPos(filter: PosFilter = 'all', _zoneId?: string, _type?: PosType, _f: TeamFilter = {}): Promise<AdminPosRow[]> {
+function matchesGeo(p: FullPosApi, f: TeamFilter): boolean {
+  if (f.zoneId && p.zoneId !== f.zoneId) return false;
+  if (f.neighborhoodId && p.neighborhoodId !== f.neighborhoodId) return false;
+  if (f.cityId && p.zone?.cityId !== f.cityId) return false;
+  if (f.countryId && p.zone?.city?.countryId !== f.countryId) return false;
+  return true;
+}
+
+export async function listTeamPos(filter: PosFilter = 'all', _zoneId?: string, _type?: PosType, f: TeamFilter = {}): Promise<AdminPosRow[]> {
   const all = await api<FullPosApi[]>('/points-of-sale', { query: { _t: Date.now() } });
-  const rows: AdminPosRow[] = all.map((p) => ({
+  const rows: AdminPosRow[] = all.filter((p) => matchesGeo(p, f)).map((p) => ({
     ...mapToManagedPos(p),
     vendorId: p.vendorId,
     vendorName: p.vendor?.contactName ?? p.vendor?.displayName ?? '',
