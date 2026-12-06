@@ -103,6 +103,27 @@ function safeJson(text: string): unknown {
   }
 }
 
+/** Upload multipart (fichier) vers l'API. `dataUrl` = `data:image/...;base64,...`. */
+export async function apiUpload<T>(path: string, dataUrl: string, fileName: string): Promise<T> {
+  if (!BASE) throw new ApiError(ERR.SERVER, MISSING_URL, 500);
+  const ctx = callContext();
+  const [header, b64] = dataUrl.split(',');
+  const mime = header.match(/data:(.*?);/)?.[1] ?? 'image/jpeg';
+  const buf = Buffer.from(b64, 'base64');
+  const boundary = `----okare${Date.now()}`;
+  const parts = [`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName}"\r\nContent-Type: ${mime}\r\n\r\n`];
+  const body = Buffer.concat([Buffer.from(parts[0]), buf, Buffer.from(`\r\n--${boundary}--\r\n`)]);
+  const headers: Record<string, string> = { 'content-type': `multipart/form-data; boundary=${boundary}`, accept: 'application/json' };
+  if (ctx.token) headers.authorization = `Bearer ${ctx.token}`;
+  const res = await fetch(new URL(BASE + path), { method: 'POST', headers, body, cache: 'no-store', signal: AbortSignal.timeout(30_000) });
+  const json = safeJson(await res.text()) as T;
+  if (!res.ok) {
+    const b = (json ?? {}) as ApiErrorBody;
+    throw new ApiError((b.code && (CODE_MAP[b.code] ?? b.code)) || statusCode(res.status), (Array.isArray(b.message) ? b.message[0] : b.message) || 'Upload échoué.', res.status);
+  }
+  return json;
+}
+
 function statusCode(status: number): string {
   if (status === 400) return ERR.VALIDATION;
   if (status === 401) return ERR.UNAUTHENTICATED;

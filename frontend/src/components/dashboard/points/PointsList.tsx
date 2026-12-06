@@ -43,7 +43,7 @@ export function PointsList({ initialRows, geo, f }: { initialRows: AdminPosRow[]
   return (
     <>
       <PageHead title="Points de vente" sub="Tous les points de vente des zones auxquelles tu as accès."
-        actions={<><button type="button" className={btn.secondary}>Exporter CSV</button><Link href="/dashboard/points/new" className={btn.primary}>+ Nouveau point de vente</Link></>} />
+        actions={<button type="button" className={btn.secondary}>Exporter CSV</button>} />
       <FiltersBar geo={geo} dateHint="Dates : points de vente publiés entre ces deux jours." />
       <FilterChips value={filter} onChange={setFilter} options={[
         ['all', `Tous (${all.data?.length ?? '…'})`], ['pending', `En attente (${n((r) => r.status === 'PENDING')})`],

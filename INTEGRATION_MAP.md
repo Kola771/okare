@@ -230,7 +230,7 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 | `getZones` | `GET /api/v1/zones?active=true` | 🔧 | Existe (admin), doit être **public** pour le formulaire. |
 | `locate` | `GET /api/v1/catalog/locate?lat=&lng=` | ❌ | **Créer** (public) : trouve la zone par position. |
 | `checkDuplicates` | `POST /api/v1/points-of-sale/check-duplicates` | ❌ | **Créer** : cherche les POS proches (<50m) ou avec le même WhatsApp. |
-| `createPos` | `POST /api/v1/points-of-sale` | ✅ | Existe, mais le service doit être **enrichi** : calcul de la zone depuis lat/lng, création du vendeur si besoin, génération du slug unique et du QR code, stockage des photos (via `StorageService`), logique Particulier = 1 seul POS. |
+| `createPos` | `POST /api/v1/points-of-sale` + `POST /api/v1/media/upload/POS/:id` | ✅ INTÉGRÉ | Appelle l'API, génère slug/QR côté frontend, résout la zone depuis `GET /zones`, upload des photos en multipart. `vendorId` requis (passé depuis la fiche vendeur). |
 | `getDishCategories` | `GET /api/v1/dish-categories` | 🔧 | Rendre public. |
 
 ---
@@ -371,8 +371,8 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `listTeamPos` | `GET /api/v1/admin/pos?filter=&zone=&type=&from=&to=` | 🔧 | Existe mais ne gère pas les filtres avancés (pending, prices, lowResponse, suspended, inactive, potential). **Enrichir** la requête avec jointures sur `pos_daily_stats`, `vendors`, `zones`. |
-| `moderatePos` | `POST /api/v1/points-of-sale/:id/moderate` | ❌ | **Créer** : cycle de vie (hold, publish, suspend, reactivate, archive). Suspension = admin seulement, motif obligatoire. |
+| `listTeamPos` | `GET /api/v1/points-of-sale` (avec vendor, zone, zone.category) | ✅ INTÉGRÉ | Appelle `GET /points-of-sale`, mappe chaque POS vers `AdminPosRow` via `mapToManagedPos` (calcul `openStatus` côté frontend). Filtres (pending, prices, lowResponse, suspended, inactive, potential) appliqués côté frontend. `contacts7d`, `contacts30`, `qrScans7d`, `qrOrders7d`, `dishCount` restent à 0 (stats pas encore en backend). |
+| `moderatePos` | `POST /api/v1/points-of-sale/:id/moderate` | ❌ | **Créer** : cycle de vie (hold, publish, suspend, reactivate, archive). Suspension = admin seulement, motif obligatoire. Reste mock. |
 
 ---
 
@@ -382,9 +382,14 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getPosSheet` | `GET /api/v1/points-of-sale/:id/sheet` | ❌ | **Créer** : vue composée (PosInfo + location + vendor + agent + featured + special). |
-| `getPosAds` | `GET /api/v1/subscriptions?posId=` | 🔧 | CRUD existe. Adapter pour retourner le format `AdRow` (plan, status, dates, zones, montant). |
-| `getPosHistory` | `GET /api/v1/audit-logs?entityId=:posId` | 🔧 | CRUD existe. Ajouter un filtre par `entityId` incluant les plats du POS. |
+| `getManagedPos` | `GET /api/v1/points-of-sale/:id` (avec vendor, zone, zone.category) | ✅ INTÉGRÉ | Fiche complète via `mapToManagedPos`. Champs calculés (contacts, specials, overrides) restent aux valeurs par défaut. |
+| `getPosSheet` | `GET /api/v1/points-of-sale/:id` (vendor inclus) | ✅ INTÉGRÉ | Infos POS + vendor (nom, hasAccount) depuis l'API. `agentName`, `featuredUntil`, `specialPublishedAt` restent null (données pas encore en backend). |
+| `getPosInfo` | `GET /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Lecture des infos du POS depuis l'API. |
+| `updatePosInfo` | `PATCH /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Modification du POS via l'API (name, type, whatsapp, etc.). Validation côté frontend avant appel. |
+| `deletePos` | `DELETE /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Soft-delete via l'API. |
+| `getPosAds` | `GET /api/v1/subscriptions?posId=` | 🔧 | CRUD existe. Reste mock (données d'exemple). |
+| `getPosHistory` | `GET /api/v1/audit-logs?entityId=:posId` | 🔧 | CRUD existe. Reste mock. |
+| Menu (getMenu, saveDish, etc.) | — | mock | Menu, plats du jour, horaires restent mock. |
 | Photos | `GET/POST/DELETE /api/v1/media/…` | 🔧 | CRUD media existe. Upload via `StorageService` (Sharp). |
 
 ---
@@ -395,7 +400,8 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `listVendors` | `GET /api/v1/admin/vendors?from=&to=&zone=&city=` | 🔧 | CRUD existe. **Enrichir** : calculer `points[]`, `hasAccount`, `agentName`, `ageDays`, `contacts30`, `mainPosId`, `adLabel`. |
+| `listVendors` | `GET /api/v1/vendors` + `GET /api/v1/points-of-sale` | ✅ INTÉGRÉ | Appelle les 2 endpoints, calcule `points[]`, `hasAccount`, `ageDays`, `mainPosId` côté frontend. `agentName`, `contacts30`, `adLabel` restent à enrichir côté backend. |
+| Export CSV | — (côté client) | ✅ INTÉGRÉ | Téléchargement CSV depuis les données affichées (`lib/csv.ts`). |
 | Import XLS | `POST /api/v1/vendors/import` | ✅ | Fait. |
 
 ---
@@ -406,6 +412,9 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
+| `getVendor` | `GET /api/v1/vendors/:id` + `GET /api/v1/points-of-sale/vendor/:vendorId` | ✅ INTÉGRÉ | Rendu serveur, données API. |
+| `getVendorPos` | `GET /api/v1/points-of-sale/vendor/:vendorId` | ✅ INTÉGRÉ | Liste des POS du vendeur avec zone. |
+| `createPos` (vendeur) | `POST /api/v1/points-of-sale` | ✅ INTÉGRÉ | Nouveau POS via `/dashboard/vendors/[vendorId]/point/new`, `vendorId` passé au wizard. |
 | `createClaimCode` | `POST /api/v1/claim-requests/claim-code` | ❌ | Voir section 3.2. |
 
 ---
@@ -628,7 +637,7 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 | 34 | `GET /admin/pos` (enrichi) | 🔧 adapter |
 | 35 | `GET /points-of-sale/:id/sheet` | ❌ créer |
 | 36 | `POST /points-of-sale/:id/moderate` | ❌ créer |
-| 37 | `GET /admin/vendors` (enrichi) | 🔧 adapter |
+| 37 | `GET /vendors` + `GET /points-of-sale` | ✅ INTÉGRÉ |
 | 38 | `GET /admin/geography` | ❌ créer |
 | 39 | `GET /admin/users` | ❌ créer |
 | 40 | `POST /admin/users` | ❌ créer |

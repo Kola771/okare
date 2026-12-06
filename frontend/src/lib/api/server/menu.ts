@@ -11,18 +11,22 @@ import type { HolidayPolicy } from '@/shared/enums';
 import type { Dish, OpeningHours, TimeRange } from '@/shared/types';
 import type { DishInput, ManagedPos, MenuDish } from '../seller-dto';
 import { ApiError, ERR } from '../errors';
-import { assertPos, audit, managedPos, touchPos } from './mock/manage';
+import { api } from './http';
+import { type FullPosApi, mapToManagedPos } from './admin-pos';
+import { assertPos, audit, touchPos } from './mock/manage';
 import { mockNow, newId, persist, simulate } from './mock/runtime';
 
 const MAX_SPECIALS = 3;
 
-export function getManagedPos(posId: string): Promise<ManagedPos> {
-  return simulate(() => managedPos(assertPos(posId, 'pos.update').pos, mockNow()));
+export async function getManagedPos(posId: string): Promise<ManagedPos> {
+  const p = await api<FullPosApi>(`/points-of-sale/${posId}`, { query: { _t: Date.now() } });
+  return mapToManagedPos(p);
 }
 
 export function getMenu(posId: string): Promise<MenuDish[]> {
   return simulate(() => {
-    const { pos } = assertPos(posId, 'dish.manage');
+    const pos = db.pointsOfSale.find((p) => p.id === posId && !p.deletedAt);
+    if (!pos) return [];
     const today = businessDate(mockNow());
     const yesterday = addDays(today, -1);
     return db.dishes.filter((d) => d.posId === pos.id && !d.deletedAt).sort((a, b) => a.sortOrder - b.sortOrder).map((d) => ({

@@ -23,8 +23,8 @@ function Pick({ label, value, onChange, options, all, disabled }: {
   );
 }
 
-/** `dates={false}` : lieu seulement (pays, ville, zone, quartier). */
-export function FiltersBar({ geo: initialGeo, dateHint, dates = true }: { geo?: Geography; dateHint?: string; dates?: boolean }) {
+/** `dates={false}` : lieu seulement. `places={false}` : dates seulement. */
+export function FiltersBar({ geo: initialGeo, dateHint, dates = true, places = true }: { geo?: Geography; dateHint?: string; dates?: boolean; places?: boolean }) {
   const router = useRouter();
   const path = usePathname();
   const params = useSearchParams();
@@ -45,15 +45,17 @@ export function FiltersBar({ geo: initialGeo, dateHint, dates = true }: { geo?: 
 
   return (
     <section aria-label="Filtres" className="@container flex flex-col gap-3 rounded-2xl border border-trait bg-surface p-4">
-      <div className={`grid gap-3 ${dates ? 'grid-cols-1 @min-[650px]:grid-cols-6' : 'grid-cols-1 @min-[500px]:grid-cols-4'}`}>
-        <Pick label="Pays" all="Tous les pays" value={f.countryId ?? ''} options={geo?.countries ?? []}
-          onChange={(v) => set({ countryId: v || undefined, cityId: undefined, zoneId: undefined, neighborhoodId: undefined })} />
-        <Pick label="Ville" all="Toutes les villes" value={f.cityId ?? ''} options={cities}
-          onChange={(v) => set(v ? { ...up(v), zoneId: undefined, neighborhoodId: undefined } : { cityId: undefined, zoneId: undefined, neighborhoodId: undefined })} />
-        <Pick label="Zone" all="Toutes les zones" value={f.zoneId ?? ''} options={zones}
-          onChange={(v) => set(v ? { ...zoneUp(v), neighborhoodId: undefined } : { zoneId: undefined, neighborhoodId: undefined })} />
-        <Pick label="Quartier" all="Tous les quartiers" value={f.neighborhoodId ?? ''} options={nbs}
-          onChange={(v) => set(v ? { neighborhoodId: v, ...zoneUp(geo?.neighborhoods.find((n) => n.id === v)?.zoneId) } : { neighborhoodId: undefined })} />
+      <div className={`grid gap-3 ${places && dates ? 'grid-cols-1 @min-[650px]:grid-cols-6' : places ? 'grid-cols-1 @min-[500px]:grid-cols-4' : 'grid-cols-1 @min-[400px]:grid-cols-2'}`}>
+        {places && <>
+          <Pick label="Pays" all="Tous les pays" value={f.countryId ?? ''} options={geo?.countries ?? []}
+            onChange={(v) => set({ countryId: v || undefined, cityId: undefined, zoneId: undefined, neighborhoodId: undefined })} />
+          <Pick label="Ville" all="Toutes les villes" value={f.cityId ?? ''} options={cities}
+            onChange={(v) => set(v ? { ...up(v), zoneId: undefined, neighborhoodId: undefined } : { cityId: undefined, zoneId: undefined, neighborhoodId: undefined })} />
+          <Pick label="Zone" all="Toutes les zones" value={f.zoneId ?? ''} options={zones}
+            onChange={(v) => set(v ? { ...zoneUp(v), neighborhoodId: undefined } : { zoneId: undefined, neighborhoodId: undefined })} />
+          <Pick label="Quartier" all="Tous les quartiers" value={f.neighborhoodId ?? ''} options={nbs}
+            onChange={(v) => set(v ? { neighborhoodId: v, ...zoneUp(geo?.neighborhoods.find((n) => n.id === v)?.zoneId) } : { neighborhoodId: undefined })} />
+        </>}
         {dates && <>
           <label className="flex min-w-0 flex-col gap-1 text-xs font-bold text-ardoise">Date de début
             <input type="date" className={ctl} value={f.from ?? defaultFrom()} max={f.to ?? defaultTo()} onChange={(e) => set({ from: e.target.value || undefined })} /></label>

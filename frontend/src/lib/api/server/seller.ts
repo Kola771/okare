@@ -43,9 +43,19 @@ export function getVendorMe(): Promise<VendorHome> {
  */
 export function getPosStats(posId: string | 'all', days = 30, range?: { from: string; to: string }): Promise<StatsReport> {
   return simulate(() => {
-    const ids = posId === 'all'
-      ? db.pointsOfSale.filter((p) => p.vendorId === currentVendor().vendor.id).map((p) => p.id)
-      : [assertPos(posId, 'pos.stats.read').pos.id];
+    let ids: string[];
+    if (posId === 'all') {
+      ids = db.pointsOfSale.filter((p) => p.vendorId === currentVendor().vendor.id).map((p) => p.id);
+    } else {
+      const pos = db.pointsOfSale.find((p) => p.id === posId && !p.deletedAt);
+      if (!pos) {
+        const today = businessDate(mockNow());
+        const to = range?.to ?? addDays(today, -1);
+        const from = range?.from ?? addDays(today, -days);
+        return { from, to, contacts: 0, previousContacts: 0, uniqueClients: 0, confirmedOrders: 0, views: 0, whatsapp: 0, calls: 0, qrScans: 0, responseRate: null, byDay: [], byDish: [], byPos: [] };
+      }
+      ids = [pos.id];
+    }
     const today = businessDate(mockNow());
     const to = range?.to ?? addDays(today, -1);
     const from = range?.from ?? addDays(today, -days);
