@@ -33,7 +33,7 @@ export function PhotoField({ label, hint, value, onChange, pending }: {
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-sm font-bold">{label} <span className="font-normal text-ardoise">(facultatif)</span></span>
-      <input ref={input} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+      <input ref={input} type="file" accept="image/*" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
       {value ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
           {/* eslint-disable-next-line @next/next/no-img-element */}

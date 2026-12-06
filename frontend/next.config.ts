@@ -4,9 +4,15 @@ import type { NextConfig } from 'next';
  * `NEXT_DIST_DIR` permet un build de production à côté du serveur de dev (ex. `.next-prod`),
  * sans que les deux se bloquent sur le même dossier `.next`.
  */
+const apiHost = process.env.OKARE_API_URL?.replace(/^https?:\/\//, '').replace(/\/.*/, '') ?? 'localhost:4001';
+const [hostname, port] = apiHost.split(':');
+
 const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || '.next',
   poweredByHeader: false,
+  images: {
+    remotePatterns: [{ protocol: 'http', hostname, port: port || undefined, pathname: '/uploads/**' }],
+  },
   experimental: {
     // Importe seulement les icônes utilisées (section 0ter.7).
     optimizePackageImports: ['lucide-react'],

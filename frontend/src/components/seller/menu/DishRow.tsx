@@ -15,7 +15,7 @@ export function DishRow({ dish, editHref, onAction, busy }: {
   return (
     <div className={`flex flex-col gap-3 rounded-2xl border bg-surface p-3 sm:flex-row sm:items-center ${dish.isSpecial ? 'border-piment-pale' : 'border-trait'} ${hidden ? 'opacity-70' : ''}`}>
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        <span className="block h-14 w-14 shrink-0 overflow-hidden rounded-xl"><DishImage illustrationKey={dish.illustrationKey} alt="" /></span>
+        <span className="block h-14 w-14 shrink-0 overflow-hidden rounded-xl"><DishImage imageUrl={dish.photoUrl} illustrationKey={dish.illustrationKey} alt="" /></span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <b className="text-[15px]">{dish.name}</b>

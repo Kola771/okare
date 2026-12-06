@@ -9,6 +9,7 @@ import { db, mockExtras } from '@/mocks';
 import type { DishCategory } from '@/shared/types';
 import type { DishPage, FeedPage, FeedQuery, MapMarker, PosPage, ReviewView, ZoneOption } from '../dto';
 import { ApiError, ERR } from '../errors';
+import { api } from './http';
 import { coverOf } from './admin-media';
 import { computeFeed } from './mock/feed';
 import { deviceId, hydrate, mockNow, simulate } from './mock/runtime';
@@ -42,8 +43,12 @@ export function locate(lat: number, lng: number): Promise<{ zoneId: string; zone
   });
 }
 
-export function getDishCategories(): Promise<DishCategory[]> {
-  return simulate(() => db.dishCategories.filter((c) => c.isActive));
+export async function getDishCategories(): Promise<DishCategory[]> {
+  try {
+    return await api<DishCategory[]>('/dish-categories');
+  } catch {
+    return simulate(() => db.dishCategories.filter((c) => c.isActive));
+  }
 }
 
 function paginate(query: FeedQuery): FeedPage {

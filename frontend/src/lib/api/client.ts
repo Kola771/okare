@@ -119,6 +119,7 @@ export const setUserBlocked = call('setUserBlocked');
 export const setUserRole = call('setUserRole');
 export const setZoneActive = call('setZoneActive');
 export const updateMe = call('updateMe');
+export const uploadDishPhoto = call('uploadDishPhoto');
 export const updatePosInfo = call('updatePosInfo');
 export const updateCity = call('updateCity');
 export const updateCountry = call('updateCountry');

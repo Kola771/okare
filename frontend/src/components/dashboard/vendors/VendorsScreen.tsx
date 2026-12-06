@@ -12,6 +12,7 @@ import { FiltersBar } from '../filters/FiltersBar';
 import { ClaimCodeButton } from './ClaimCodeButton';
 import { ImportVendorsButton } from './ImportVendorsSheet';
 import { DataTable, FilterChips, type Column } from '@/components/admin/DataTable';
+import { Pager, usePaged } from '@/components/admin/Pager';
 import { useToast } from '@/components/providers/ToastProvider';
 import { displayPhone, maskPhone } from '@/shared/format';
 
@@ -39,7 +40,7 @@ export function VendorsScreen({ initial }: { initial: AdminVendorRow[] }) {
     <>
       <div className="flex flex-col gap-2">
         <Crumbs items={['Terrain', 'Vendeurs']} />
-        <PageHead title="Vendeurs" sub="Un vendeur peut avoir plusieurs points de vente. L’ancienneté décide s’il peut payer une mise en avant."
+        <PageHead title="Vendeurs" sub="Un vendeur peut avoir plusieurs points de vente. L'ancienneté décide s'il peut payer une mise en avant."
           actions={<>
             <button type="button" className={btn.secondary} onClick={() => {
               const hdrs = ['Vendeur', 'Téléphone', 'Points', 'Compte', 'Agent référent', 'Ancienneté (j)', 'Mise en avant', 'Contacts 30 j'];
@@ -55,13 +56,39 @@ export function VendorsScreen({ initial }: { initial: AdminVendorRow[] }) {
         <StatCard icon={SquareCheck} label="Avec un compte OKARE" value={withAccount} delta={`${Math.round((withAccount / (v.length || 1)) * 100)} %`} />
         <StatCard icon={Star} label="Éligibles à la mise en avant" value={v.filter((x) => x.ageDays >= 30).length} delta="ancienneté ≥ 30 j" />
       </div>
-      <Card title="Liste" flush right={<span className="text-[13px] text-ardoise">Données d’exemple</span>}>
-        <div className="px-5 pb-4">
-          <FilterChips value={f} onChange={setF} options={[['all', 'Tous'], ['account', 'Avec compte'], ['noAccount', 'Sans compte'], ['new', 'Nouveaux (< 30 j)'], ['multi', 'Plusieurs points']]} />
-        </div>
-        <DataTable bare columns={COLS} rows={rows} />
-      </Card>
+      <FilterChips value={f} onChange={setF} options={[['all', 'Tous'], ['account', 'Avec compte'], ['noAccount', 'Sans compte'], ['new', 'Nouveaux (< 30 j)'], ['multi', 'Plusieurs points']]} />
+      <div className="hidden lg:block">
+        <Card title="Liste" flush right={<span className="text-[13px] text-ardoise">{rows.length} vendeur{rows.length > 1 ? 's' : ''}</span>}>
+          <DataTable bare columns={COLS} rows={rows} />
+        </Card>
+      </div>
+      <VendorCards rows={rows} />
     </>
+  );
+}
+
+function VendorCards({ rows }: { rows: AdminVendorRow[] }) {
+  const { items, pager } = usePaged(rows);
+  return (
+    <div className="flex flex-col gap-2.5 lg:hidden">
+      {items.map((x) => (
+        <Link key={x.id} href={`/dashboard/vendors/${x.id}`} className="flex flex-col gap-1.5 rounded-2xl border border-trait bg-surface p-3.5 text-charbon no-underline">
+          <div className="flex items-center gap-3">
+            <Avatar name={x.contactName ?? x.name} round />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-start justify-between gap-2"><b className="truncate">{x.contactName ?? x.name}</b><Pill tone={x.hasAccount ? 'ok' : 'neutral'}>{x.hasAccount ? 'Compte' : 'Sans compte'}</Pill></div>
+              <div className="text-xs text-ardoise">{maskPhone(x.phone)}</div>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-3 text-xs">
+            <span>Points : <b>{x.points.length}</b></span>
+            <span><Pill tone={x.ageDays >= 30 ? 'ok' : 'warn'}>{x.ageDays >= 30 ? 'Ancien' : 'Nouveau'} · {x.ageDays} j</Pill></span>
+          </div>
+        </Link>
+      ))}
+      {!rows.length && <p className="text-sm text-ardoise">Aucun vendeur pour ce filtre.</p>}
+      <div className="rounded-2xl border border-trait bg-surface"><Pager {...pager} bordered={false} /></div>
+    </div>
   );
 }
 
