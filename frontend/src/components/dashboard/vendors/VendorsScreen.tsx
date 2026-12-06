@@ -4,7 +4,7 @@
 import { Phone, SquareCheck, Star, Users } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { createShareLink, errorMessage, listTeamPos, listVendors, type AdminVendorRow, type Geography } from '@/lib/api';
+import { createShareLink, errorMessage, type AdminVendorRow, type VendorPosRow } from '@/lib/api';
 import { downloadCsv } from '@/lib/csv';
 import { btn, PageHead, Panel, Pill, StatCard } from '@/components/admin/AdminParts';
 import { Avatar, Card, Crumbs } from '@/components/admin/Card';
@@ -12,10 +12,8 @@ import { FiltersBar } from '../filters/FiltersBar';
 import { ClaimCodeButton } from './ClaimCodeButton';
 import { ImportVendorsButton } from './ImportVendorsSheet';
 import { DataTable, FilterChips, type Column } from '@/components/admin/DataTable';
-import { useApi } from '@/components/admin/useApi';
 import { useToast } from '@/components/providers/ToastProvider';
-import { ErrorState, LoadingList } from '@/components/ui/States';
-import { displayPhone, maskPhone, openStatusLabel } from '@/shared/format';
+import { displayPhone, maskPhone } from '@/shared/format';
 
 type F = 'all' | 'account' | 'noAccount' | 'new' | 'multi';
 const COLS: Column<AdminVendorRow>[] = [
@@ -30,8 +28,8 @@ const COLS: Column<AdminVendorRow>[] = [
   { key: 'o', label: '', render: (v) => <Link href={`/dashboard/vendors/${v.id}`} className="text-sm font-semibold text-piment underline">Ouvrir</Link> },
 ];
 
-/** `initial` lu par la page serveur, déjà filtré (lieu, période) : pas de chargement au premier affichage. */
-export function VendorsScreen({ initial, geo }: { initial: AdminVendorRow[]; geo: Geography }) {
+/** `initial` lu par la page serveur, déjà filtré (période) : pas de chargement au premier affichage. */
+export function VendorsScreen({ initial }: { initial: AdminVendorRow[] }) {
   const toast = useToast();
   const [f, setF] = useState<F>('all');
   const v = initial;
@@ -51,7 +49,7 @@ export function VendorsScreen({ initial, geo }: { initial: AdminVendorRow[]; geo
             <ImportVendorsButton />
           </>} />
       </div>
-      <FiltersBar geo={geo} dateHint="Dates : vendeurs arrivés (premier point publié) entre ces deux jours." />
+      <FiltersBar places={false} dateHint="Dates : vendeurs arrivés (premier point publié) entre ces deux jours." />
       <div className="grid gap-5 sm:grid-cols-3">
         <StatCard icon={Users} label="Vendeurs" value={v.length} delta={`+${v.filter((x) => x.ageDays < 30).length} ce mois`} />
         <StatCard icon={SquareCheck} label="Avec un compte OKARE" value={withAccount} delta={`${Math.round((withAccount / (v.length || 1)) * 100)} %`} />
@@ -67,33 +65,26 @@ export function VendorsScreen({ initial, geo }: { initial: AdminVendorRow[]; geo
   );
 }
 
-export function VendorDetail({ vendorId }: { vendorId: string }) {
+export function VendorDetail({ vendor, points }: { vendor: AdminVendorRow; points: VendorPosRow[] }) {
   const toast = useToast();
-  const list = useApi(listVendors, []);
-  const pos = useApi(() => listTeamPos('all'), []);
-  const v = list.data?.find((x) => x.id === vendorId);
-  if (list.error) return <ErrorState message={list.error} onRetry={list.reload} />;
-  if (!list.data || !pos.data) return <LoadingList count={3} className="h-24" />;
-  if (!v) return <ErrorState message="Vendeur introuvable." />;
-  const points = pos.data.filter((p) => p.vendorId === v.id);
+  const v = vendor;
   return (
     <>
       <PageHead kicker={<Link href="/dashboard/vendors">← Vendeurs</Link>} title={v.contactName ?? v.name} sub={`${v.name} · ${displayPhone(v.phone)} · agent : ${v.agentName ?? '—'}`}
         actions={<><a href={`tel:${v.phone}`} className={btn.secondary}><Phone size={16} /> Appeler</a>
           {!v.hasAccount && <ClaimCodeButton vendorId={v.id} vendorName={v.contactName ?? v.name} />}
-          <button type="button" className={btn.primary} onClick={() => points[0] && createShareLink(points[0].id).then((r) =>
+          <button type="button" className={btn.primary} onClick={() => v.points[0] && createShareLink(v.points[0].id).then((r) =>
             window.open(`https://wa.me/${v.phone.replace('+', '')}?text=${encodeURIComponent(`Tes chiffres OKARE : ${window.location.origin}${r.url}`)}`, '_blank', 'noopener')).catch((e) => toast(errorMessage(e), 'error'))}>
             Envoyer le rapport</button></>} />
       {points.map((p) => (
-        <Panel key={p.id} title={p.name} sub={`${p.zoneName} (${p.zoneCategory}) · ${openStatusLabel(p.openStatus).short}`}
-          actions={<span className="flex gap-1.5">{p.isMainPos && <Pill tone="piment">principal</Pill>}<Pill tone={p.status === 'PUBLISHED' ? 'ok' : 'warn'}>{p.status === 'PUBLISHED' ? 'Publié' : p.status}</Pill></span>}>
-          <div className="flex flex-wrap gap-4 text-sm"><span>Contacts 7 j : <b>{p.contacts7d}</b></span><span>Réponse : <b>{p.responseRate != null ? `${Math.round(p.responseRate * 100)} %` : '—'}</b></span>
-            <span>Prix vérifiés : <b>{p.pricesStaleDays == null ? 'jamais' : `il y a ${p.pricesStaleDays} j`}</b></span></div>
-          <div className="flex flex-wrap gap-2"><Link href={`/dashboard/points/${p.id}?tab=menu`} className={btn.secondary}>Menu</Link>
+        <Panel key={p.id} title={p.name} sub={`${p.zoneName} (${p.zoneCategory})`}
+          actions={<Pill tone={p.status === 'PUBLISHED' ? 'ok' : 'warn'}>{p.status === 'PUBLISHED' ? 'Publié' : p.status}</Pill>}>
+          <div className="flex flex-wrap gap-2"><Link href={`/dashboard/points/${p.id}?tab=info`} className={btn.secondary}>Infos</Link>
+            <Link href={`/dashboard/points/${p.id}?tab=menu`} className={btn.secondary}>Menu</Link>
             <Link href={`/dashboard/points/${p.id}?tab=stats`} className={btn.secondary}>Stats</Link></div>
         </Panel>
       ))}
-      <Link href="/dashboard/points/new" className="flex min-h-[50px] items-center justify-center rounded-btn border-2 border-dashed border-[#A8A29E] font-bold text-charbon no-underline">+ Ajouter un point de vente</Link>
+      <Link href={`/dashboard/vendors/${v.id}/point/new`} className="flex min-h-[50px] items-center justify-center rounded-btn border-2 border-dashed border-[#A8A29E] font-bold text-charbon no-underline">+ Ajouter un point de vente</Link>
     </>
   );
 }

@@ -32,7 +32,7 @@ export class PointsOfSaleService {
     try {
       return await this.repo.find({
         order: { name: 'ASC' },
-        relations: ['vendor', 'zone'],
+        relations: ['vendor', 'zone', 'zone.category'],
       });
     } catch (error) {
       this.logger.error('Erreur lors de la récupération des points de vente', error);
@@ -46,7 +46,7 @@ export class PointsOfSaleService {
       return await this.repo.find({
         where: { vendorId },
         order: { name: 'ASC' },
-        relations: ['zone'],
+        relations: ['zone', 'zone.category'],
       });
     } catch (error) {
       this.logger.error(`Erreur lors de la récupération des points du vendeur ${vendorId}`, error);
@@ -59,7 +59,7 @@ export class PointsOfSaleService {
     try {
       const pos = await this.repo.findOne({
         where: { id },
-        relations: ['vendor', 'zone'],
+        relations: ['vendor', 'zone', 'zone.category'],
       });
       if (!pos) throw new NotFoundException('Point de vente introuvable.');
       return pos;
@@ -123,7 +123,7 @@ export class PointsOfSaleService {
       await this.repo.restore(id);
       const pos = await this.repo.findOne({
         where: { id },
-        relations: ['vendor', 'zone'],
+        relations: ['vendor', 'zone', 'zone.category'],
       });
       if (!pos) throw new NotFoundException('Point de vente introuvable.');
       return pos;

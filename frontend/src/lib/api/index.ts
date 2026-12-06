@@ -9,7 +9,7 @@ export { now } from './clock';
 export type * from './dto';
 export type * from './seller-dto';
 export type { AdminDashboard } from './server/admin-dashboard';
-export type { AdminPosRow, AdminVendorRow, ModerationAction, PosFilter } from './server/admin-pos';
+export type { AdminPosRow, AdminVendorRow, ModerationAction, PosFilter, VendorPosRow } from './server/admin-pos';
 export type { AdminZoneRow, PriceGridRow, ZoneInput } from './server/admin-zones';
 export type { Geography, GeoCityRow, GeoCountryRow, GeoNeighborhoodRow } from './server/admin-geo';
 export type { AdRow, PosSheet } from './server/admin-sheet';
