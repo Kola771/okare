@@ -29,8 +29,13 @@ interface CatApi { id: string; illustrationKey: string | null }
 interface MediaApi { id: string; ownerId: string; variants: Record<string, string>; status: string }
 
 export async function getManagedPos(posId: string): Promise<ManagedPos> {
-  const p = await api<FullPosApi>(`/points-of-sale/${posId}`, { query: { _t: Date.now() } });
-  return mapToManagedPos(p);
+  const [p, dishes] = await Promise.all([
+    api<FullPosApi>(`/points-of-sale/${posId}`, { query: { _t: Date.now() } }),
+    api<{ id: string }[]>(`/dishes/pos/${posId}`).catch(() => []),
+  ]);
+  const managed = mapToManagedPos(p);
+  managed.dishCount = dishes.length;
+  return managed;
 }
 
 export async function getMenu(posId: string): Promise<MenuDish[]> {
@@ -107,6 +112,14 @@ export async function saveDish(posId: string, dishId: string | null, input: Dish
 /** Upload photo d'un plat — appel séparé pour éviter de passer la data URL dans l'objet DishInput. */
 export async function uploadDishPhoto(dishId: string, dataUrl: string): Promise<{ ok: true }> {
   await apiUpload(`/media/upload/DISH/${dishId}`, dataUrl, 'plat.jpg');
+  return { ok: true };
+}
+
+/** Supprime la photo existante d'un plat (s'il y en a une). */
+export async function removeDishPhoto(dishId: string): Promise<{ ok: true }> {
+  const photos = await api<MediaApi[]>(`/media/owner/DISH/${dishId}`).catch(() => []);
+  const existing = photos.find((m) => m.status === 'READY');
+  if (existing) await api(`/media/${existing.id}`, { method: 'DELETE' });
   return { ok: true };
 }
 

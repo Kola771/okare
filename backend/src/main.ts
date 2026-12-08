@@ -28,6 +28,7 @@ async function bootstrap() {
         process.env.NODE_ENV === 'production'
           ? { maxAge: 31_536_000, includeSubDomains: true }
           : false,
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
     }),
   );
 

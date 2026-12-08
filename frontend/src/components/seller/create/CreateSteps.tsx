@@ -3,8 +3,9 @@
 /** Étapes du formulaire de création (identique pour le vendeur, l'agent et l'admin — 12.1). */
 import { LocateFixed, UtensilsCrossed } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { useState } from 'react';
-import type { NewPosInput } from '@/lib/api';
+import { useEffect, useState } from 'react';
+import { getGeography, type NewPosInput } from '@/lib/api';
+import { useApi } from '@/components/admin/useApi';
 import { PhoneField, TextField } from '@/components/ui/Fields';
 import { PhotoField } from '@/components/ui/PhotoField';
 import { PhotoList } from '@/components/ui/PhotoList';
@@ -27,13 +28,32 @@ export function StepWho({ d, set, errors }: StepProps) {
       <TextField label="Nom du responsable" value={d.contactName} onChange={(e) => set({ contactName: e.target.value })} />
       <PhoneField label="Téléphone du responsable" value={d.contactPhone} onChange={(e) => set({ contactPhone: e.target.value })} error={errors.contactPhone} />
       <PhoneField label="WhatsApp des commandes" value={d.whatsappPhone} onChange={(e) => set({ whatsappPhone: e.target.value })} error={errors.whatsappPhone}
-        hint="Les clients t’écrivent sur ce numéro, avec le plat déjà cité." />
+        hint="Les clients t'écrivent sur ce numéro, avec le plat déjà cité." />
     </div>
   );
 }
 
+const selCls = 'min-w-0 flex-1 border-0 bg-transparent text-base text-charbon outline-none';
+const selBox = 'flex min-h-[52px] items-center gap-2.5 rounded-[14px] border border-bordure-douce bg-surface px-3.5';
+
 export function StepWhere({ d, set, particulierLocked }: StepProps) {
   const [locating, setLocating] = useState(false);
+  const geo = useApi(() => getGeography(), []);
+  const [countryId, setCountryId] = useState('');
+  const [cityId, setCityId] = useState('');
+
+  const countries = geo.data?.countries ?? [];
+  const cities = (geo.data?.cities ?? []).filter((c) => c.countryId === countryId);
+  const zones = (geo.data?.zones ?? []).filter((z) => z.cityId === cityId);
+  const neighborhoods = (geo.data?.neighborhoods ?? []).filter((n) => n.zoneId === (d.zoneId ?? ''));
+
+  useEffect(() => { if (countries.length === 1 && !countryId) setCountryId(countries[0].id); }, [countries, countryId]);
+  useEffect(() => { if (cities.length === 1 && !cityId) setCityId(cities[0].id); }, [cities, cityId]);
+
+  function changeCountry(id: string) { setCountryId(id); setCityId(''); set({ zoneId: undefined, neighborhoodId: undefined }); }
+  function changeCity(id: string) { setCityId(id); set({ zoneId: undefined, neighborhoodId: undefined }); }
+  function changeZone(id: string) { set({ zoneId: id, neighborhoodId: undefined }); }
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2"><span className="text-[13px] font-semibold text-encre">Type</span>
@@ -45,19 +65,45 @@ export function StepWhere({ d, set, particulierLocked }: StepProps) {
               {POS_TYPE_LABEL[t]}{TYPE_SUB[t] && <span className="text-xs font-normal text-ardoise">{TYPE_SUB[t]}</span>}
             </button>);
         })}</div>
-        {particulierLocked && <span className="text-xs text-ardoise">Particulier impossible : un vendeur Particulier n’a qu’un seul point de vente.</span>}
+        {particulierLocked && <span className="text-xs text-ardoise">Particulier impossible : un vendeur Particulier n'a qu'un seul point de vente.</span>}
       </div>
-      <div className="text-[13px] font-semibold text-encre">Déplace l’épingle sur ton entrée</div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] font-semibold text-encre">Pays</span>
+          <span className={selBox}><select className={selCls} value={countryId} onChange={(e) => changeCountry(e.target.value)}>
+            <option value="">—</option>{countries.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select></span>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] font-semibold text-encre">Ville</span>
+          <span className={selBox}><select className={selCls} value={cityId} onChange={(e) => changeCity(e.target.value)} disabled={!countryId}>
+            <option value="">—</option>{cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select></span>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] font-semibold text-encre">Zone</span>
+          <span className={selBox}><select className={selCls} value={d.zoneId ?? ''} onChange={(e) => changeZone(e.target.value)} disabled={!cityId}>
+            <option value="">—</option>{zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+          </select></span>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] font-semibold text-encre">Quartier</span>
+          <span className={selBox}><select className={selCls} value={d.neighborhoodId ?? ''} onChange={(e) => set({ neighborhoodId: e.target.value || null })} disabled={!d.zoneId}>
+            <option value="">—</option>{neighborhoods.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
+          </select></span>
+        </div>
+      </div>
+      <div className="text-[13px] font-semibold text-encre">Déplace l'épingle sur ton entrée</div>
       <div className="relative z-0 h-[220px] overflow-hidden rounded-2xl border border-trait"><PinPicker lat={d.lat} lng={d.lng} onPick={(lat, lng) => set({ lat, lng })} /></div>
       <button type="button" disabled={locating} className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-bordure-douce bg-surface text-sm font-semibold"
         onClick={() => { setLocating(true); navigator.geolocation?.getCurrentPosition((p) => { set({ lat: p.coords.latitude, lng: p.coords.longitude, accuracyM: Math.round(p.coords.accuracy) }); setLocating(false); }, () => setLocating(false), { enableHighAccuracy: true }); }}>
         <LocateFixed size={16} /> {locating ? 'Recherche…' : 'Utiliser ma position actuelle'}
       </button>
-      {d.accuracyM && d.accuracyM > 50 && <span className="text-xs font-semibold text-attention">Précision {d.accuracyM} m : rapproche-toi de l’entrée si possible.</span>}
+      {d.accuracyM && d.accuracyM > 50 && <span className="text-xs font-semibold text-attention">Précision {d.accuracyM} m : rapproche-toi de l'entrée si possible.</span>}
       <TextField label="Repère (pour que les clients te trouvent)" value={d.landmark} onChange={(e) => set({ landmark: e.target.value })} placeholder="ex. face à la station, derrière la pharmacie…" />
       <label className="flex items-start gap-2.5 text-sm"><input type="checkbox" checked={!d.hasPublicPlace} onChange={(e) => set({ hasPublicPlace: !e.target.checked })} className="mt-0.5 h-5 w-5 accent-piment" />
         Je vends depuis chez moi : ne pas afficher mon adresse (quartier seulement)</label>
-      <PhotoField label="Photo de l’entrée" hint="Le client reconnaît ton point en arrivant. Prends-la depuis la rue, de jour."
+      <PhotoField label="Photo de l'entrée" hint="Le client reconnaît ton point en arrivant. Prends-la depuis la rue, de jour."
         value={d.facadePhoto ?? null} onChange={(facadePhoto) => set({ facadePhoto })} />
     </div>
   );
@@ -89,15 +135,15 @@ export function StepHours({ d, set }: StepProps) {
 export function StepConfirm({ d, set, errors }: StepProps) {
   return (
     <div className="flex flex-col gap-4">
-      <PhotoList label="Autres photos de l’endroit" hint="Ce que le client verra en arrivant : la salle, les tables, le comptoir, la devanture sous un autre angle…"
+      <PhotoList label="Autres photos de l'endroit" hint="Ce que le client verra en arrivant : la salle, les tables, le comptoir, la devanture sous un autre angle…"
         value={d.otherPhotos ?? []} onChange={(otherPhotos) => set({ otherPhotos })} />
       <div className="flex gap-3 rounded-2xl bg-piment-soft p-4 text-sm leading-snug text-piment-ink">
         <UtensilsCrossed size={20} className="mt-0.5 shrink-0 text-piment" />
-        <span><b>Et tes plats ?</b> Ils ne s’ajoutent pas ici. Tu ajoutes tes plats (avec leur photo) et ton plat du jour juste après la publication, depuis « Menu et plats du jour ».</span>
+        <span><b>Et tes plats ?</b> Ils ne s'ajoutent pas ici. Tu ajoutes tes plats (avec leur photo) et ton plat du jour juste après la publication, depuis « Menu et plats du jour ».</span>
       </div>
       <label className={`flex items-start gap-2.5 rounded-xl border p-3 text-sm ${errors.consent ? 'border-erreur' : 'border-trait'}`}>
         <input type="checkbox" checked={d.consent} onChange={(e) => set({ consent: e.target.checked })} className="mt-0.5 h-5 w-5 accent-piment" />
-        J’accepte que mon point de vente soit publié sur OKARE et j’accepte les conditions d’utilisation.</label>
+        J'accepte que mon point de vente soit publié sur OKARE et j'accepte les conditions d'utilisation.</label>
       {errors.consent && <span className="text-[13px] font-semibold text-erreur">{errors.consent}</span>}
     </div>
   );

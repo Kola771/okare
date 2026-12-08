@@ -16,6 +16,8 @@ export interface PosInfo {
   name: string; type: PosType; description: string | null; landmark: string | null; whatsappPhone: string; callPhone: string | null;
   hasPublicPlace: boolean; servesOnSite: boolean; servesTakeaway: boolean; delivers: boolean; acceptsCash: boolean; acceptsMomo: boolean;
   version: number; zoneName: string; neighborhood: string | null;
+  locationLat?: number; locationLng?: number;
+  zoneId?: string; neighborhoodId?: string | null;
 }
 
 export async function getPosInfo(posId: string): Promise<PosInfo> {
@@ -35,15 +37,19 @@ export async function updatePosInfo(posId: string, input: Omit<PosInfo, 'zoneNam
   if (!wa) throw new ApiError(ERR.VALIDATION, 'Numero WhatsApp invalide.', 400, { whatsappPhone: '10 chiffres commencant par 01.' });
   const call = input.callPhone ? normalizePhone(input.callPhone) : null;
   if (input.callPhone && !call) throw new ApiError(ERR.VALIDATION, "Numero d'appel invalide.", 400, { callPhone: '10 chiffres commencant par 01.' });
-  const updated = await api<FullPosApi>(`/points-of-sale/${posId}`, {
-    method: 'PATCH',
-    body: {
-      name: input.name.trim(), type: input.type, description: input.description?.trim() || null,
-      landmark: input.landmark?.trim() || null, whatsappPhone: wa, callPhone: call,
-      hasPublicPlace: input.hasPublicPlace, servesOnSite: input.servesOnSite, servesTakeaway: input.servesTakeaway,
-      delivers: input.delivers, acceptsCash: input.acceptsCash, acceptsMomo: input.acceptsMomo,
-    },
-  });
+  const body: Record<string, unknown> = {
+    name: input.name.trim(), type: input.type, description: input.description?.trim() || null,
+    landmark: input.landmark?.trim() || null, whatsappPhone: wa, callPhone: call,
+    hasPublicPlace: input.hasPublicPlace, servesOnSite: input.servesOnSite, servesTakeaway: input.servesTakeaway,
+    delivers: input.delivers, acceptsCash: input.acceptsCash, acceptsMomo: input.acceptsMomo,
+  };
+  if (input.locationLat != null) body.locationLat = input.locationLat;
+  if (input.locationLng != null) body.locationLng = input.locationLng;
+  if (input.zoneId) {
+    body.zoneId = input.zoneId;
+    body.neighborhoodId = input.neighborhoodId ?? null;
+  }
+  const updated = await api<FullPosApi>(`/points-of-sale/${posId}`, { method: 'PATCH', body });
   return { version: updated.version };
 }
 

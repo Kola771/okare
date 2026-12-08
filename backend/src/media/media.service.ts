@@ -1,4 +1,3 @@
-import 'multer';
 import {
   Injectable,
   Logger,
@@ -6,18 +5,12 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
+import { relative, join } from 'path';
 import { Media, MediaOwner, MediaStatus } from '@/entities/media.entity';
 import { UpdateMediaDto } from './dto/update-media.dto';
 import { StorageService } from './storage.service';
 
-/**
- * Service CRUD pour la table "media" (photos et images).
- *
- * - Upload via StorageService (compression Sharp, 3 variantes WebP).
- * - Soft delete : renseigne deletedAt et supprime les fichiers du disque.
- * - Fonctionne sur PostgreSQL et MySQL.
- */
 @Injectable()
 export class MediaService {
   private readonly logger = new Logger(MediaService.name);
@@ -28,21 +21,19 @@ export class MediaService {
     private readonly storage: StorageService,
   ) {}
 
-  /** Retourne tous les médias triés par date de création décroissante. */
   async findAll(): Promise<Media[]> {
     try {
-      return await this.repo.find({ order: { createdAt: 'DESC' } });
+      return await this.repo.find({ where: { deletedAt: IsNull() }, order: { createdAt: 'DESC' } });
     } catch (error) {
       this.logger.error('Erreur lors de la récupération des médias', error);
       throw new InternalServerErrorException('Impossible de récupérer la liste des médias.');
     }
   }
 
-  /** Retourne les médias d'un propriétaire (POS, plat, vendeur…) triés par ordre. */
   async findByOwner(ownerType: MediaOwner, ownerId: string): Promise<Media[]> {
     try {
       return await this.repo.find({
-        where: { ownerType, ownerId },
+        where: { ownerType, ownerId, deletedAt: IsNull() },
         order: { sortOrder: 'ASC' },
       });
     } catch (error) {
@@ -51,10 +42,9 @@ export class MediaService {
     }
   }
 
-  /** Retourne un média par son UUID. */
   async findOne(id: string): Promise<Media> {
     try {
-      const media = await this.repo.findOne({ where: { id } });
+      const media = await this.repo.findOne({ where: { id, deletedAt: IsNull() } });
       if (!media) throw new NotFoundException('Média introuvable.');
       return media;
     } catch (error) {
@@ -64,7 +54,6 @@ export class MediaService {
     }
   }
 
-  /** Upload un fichier image : compression WebP, 3 variantes, stockage local. */
   async upload(
     file: Express.Multer.File,
     ownerType: MediaOwner,
@@ -72,16 +61,21 @@ export class MediaService {
     uploadedById: string,
   ): Promise<Media> {
     try {
-      const folder = ownerType.toLowerCase();
-      const result = await this.storage.processAndStore(file, folder);
+      const key = relative(this.storage.uploadDir, file.path).replace(/\\/g, '/');
+      const folder = key.substring(0, key.lastIndexOf('/'));
 
       const media = this.repo.create({
         ownerType,
         ownerId,
-        originalKey: result.key,
-        variants: result.variants as unknown as Record<string, unknown>,
-        width: result.width,
-        height: result.height,
+        originalKey: key,
+        variants: {
+          original: key,
+          large: key,
+          medium: key,
+          thumb: key,
+        } as unknown as Record<string, unknown>,
+        width: null,
+        height: null,
         status: MediaStatus.READY,
         uploadedById,
       });
@@ -93,7 +87,6 @@ export class MediaService {
     }
   }
 
-  /** Met à jour les métadonnées d'un média (statut, ordre, légende…). */
   async update(id: string, dto: UpdateMediaDto): Promise<Media> {
     try {
       const media = await this.findOne(id);
@@ -106,7 +99,6 @@ export class MediaService {
     }
   }
 
-  /** Supprime un média : efface les fichiers du disque et renseigne deletedAt. */
   async remove(id: string): Promise<{ message: string }> {
     try {
       const media = await this.findOne(id);

@@ -5,19 +5,21 @@
  * « Enregistrer » de l'en-tête) ; colonne de droite Aujourd'hui, QR code, Gestion (SheetSide).
  */
 import dynamic from 'next/dynamic';
-import { useState } from 'react';
-import { errorMessage, isApiError, updatePosInfo, type ManagedPos, type PosSheet } from '@/lib/api';
+import { useEffect, useRef, useState } from 'react';
+import { errorMessage, getGeography, isApiError, updatePosInfo, type ManagedPos, type PosSheet } from '@/lib/api';
 import { Pill } from '@/components/admin/AdminParts';
 import { Card } from '@/components/admin/Card';
 import { Field, inputCls } from '@/components/admin/Controls';
+import { useApi } from '@/components/admin/useApi';
 import { useToast } from '@/components/providers/ToastProvider';
 import { Skeleton } from '@/components/ui/States';
 import { POS_TYPE_LABEL, POS_TYPES, type PosType } from '@/shared/enums';
 import { displayPhone } from '@/shared/format';
 import { CoverPhotoCard } from '@/components/seller/manage/CoverPhotoCard';
+import { OtherPhotosCard } from '@/components/seller/manage/OtherPhotosCard';
 import { SheetSide } from './SheetSide';
 
-const MiniMap = dynamic(() => import('@/components/customer/pos/MiniMap'), { ssr: false, loading: () => <Skeleton className="h-full w-full rounded-none" /> });
+const EditableMap = dynamic(() => import('@/components/customer/pos/EditableMap'), { ssr: false, loading: () => <Skeleton className="h-full w-full rounded-none" /> });
 
 export const SHEET_FORM = 'pos-sheet-form';
 export const shortDate = (d: string) => new Date(d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
@@ -28,14 +30,44 @@ const SERVICES: [Flag, string][] = [['servesOnSite', 'Sur place'], ['servesTakea
 export function SheetInfo({ pos, sheet, onChange }: { pos: ManagedPos; sheet: PosSheet; onChange: () => void }) {
   const toast = useToast();
   const [v, setV] = useState({ ...sheet.info, whatsappPhone: local(sheet.info.whatsappPhone), callPhone: local(sheet.info.callPhone) });
+  const [loc, setLoc] = useState(sheet.location);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const set = (patch: Partial<typeof v>) => setV((x) => ({ ...x, ...patch }));
+
+  const geo = useApi(() => getGeography(), []);
+  const [geoCountryId, setGeoCountryId] = useState('');
+  const [geoCityId, setGeoCityId] = useState('');
+  const [geoZoneId, setGeoZoneId] = useState(pos.zoneId);
+  const [geoNeighborhoodId, setGeoNeighborhoodId] = useState<string | null>(pos.neighborhoodId);
+  const geoInited = useRef(false);
+
+  useEffect(() => {
+    if (!geo.data || geoInited.current) return;
+    geoInited.current = true;
+    const zone = geo.data.zones.find((z) => z.id === pos.zoneId);
+    const city = zone ? geo.data.cities.find((c) => c.id === zone.cityId) : undefined;
+    const country = city ? geo.data.countries.find((c) => c.id === city.countryId) : undefined;
+    if (country) setGeoCountryId(country.id);
+    if (city) setGeoCityId(city.id);
+  }, [geo.data, pos.zoneId]);
+
+  const countries = geo.data?.countries ?? [];
+  const cities = (geo.data?.cities ?? []).filter((c) => c.countryId === geoCountryId);
+  const zones = (geo.data?.zones ?? []).filter((z) => z.cityId === geoCityId);
+  const neighborhoods = (geo.data?.neighborhoods ?? []).filter((n) => n.zoneId === geoZoneId);
+
+  function changeCountry(id: string) { setGeoCountryId(id); setGeoCityId(''); setGeoZoneId(''); setGeoNeighborhoodId(null); }
+  function changeCity(id: string) { setGeoCityId(id); setGeoZoneId(''); setGeoNeighborhoodId(null); }
+  function changeZone(id: string) { setGeoZoneId(id); setGeoNeighborhoodId(null); }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErrors({});
     try {
-      await updatePosInfo(pos.id, { ...v, callPhone: v.callPhone || null });
+      await updatePosInfo(pos.id, {
+        ...v, callPhone: v.callPhone || null, locationLat: loc.lat, locationLng: loc.lng,
+        zoneId: geoZoneId || undefined, neighborhoodId: geoNeighborhoodId,
+      });
       toast('Fiche enregistrée', 'success');
       onChange();
     } catch (err) {
@@ -69,27 +101,55 @@ export function SheetInfo({ pos, sheet, onChange }: { pos: ManagedPos; sheet: Po
           </div>
         </Card>
         <Card title="Emplacement">
-          <div className="relative z-0 h-[180px] overflow-hidden rounded-xl bg-argile">
-            <MiniMap lat={sheet.location.lat} lng={sheet.location.lng} approximate={!v.hasPublicPlace} />
+          <div className="relative z-0 h-[220px] overflow-hidden rounded-xl bg-argile">
+            <EditableMap lat={loc.lat} lng={loc.lng} onMove={(lat, lng) => setLoc({ lat, lng })} />
+            <span className="absolute left-2.5 top-2.5 z-[400] rounded-lg bg-surface/90 px-2.5 py-1 text-xs shadow">
+              Glissez le repère pour modifier</span>
             <span className="absolute bottom-2.5 right-2.5 z-[400] rounded-lg bg-surface px-2.5 py-1 text-xs shadow">
-              {sheet.accuracyM ? `précision ${sheet.accuracyM} m · ` : ''}zone {pos.zoneName} ({pos.zoneCategory})</span>
+              {sheet.accuracyM ? `précision ${sheet.accuracyM} m · ` : ''}zone {zones.find((z) => z.id === geoZoneId)?.name ?? pos.zoneName}</span>
           </div>
-          <div className="mt-4 grid gap-4 sm:grid-cols-[3fr_2fr]">
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <Field label="Pays">
+              <select className={inputCls} value={geoCountryId} onChange={(e) => changeCountry(e.target.value)}>
+                <option value="">—</option>
+                {countries.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Ville">
+              <select className={inputCls} value={geoCityId} onChange={(e) => changeCity(e.target.value)} disabled={!geoCountryId}>
+                <option value="">—</option>
+                {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Zone">
+              <select className={inputCls} value={geoZoneId} onChange={(e) => changeZone(e.target.value)} disabled={!geoCityId}>
+                <option value="">—</option>
+                {zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Quartier">
+              <select className={inputCls} value={geoNeighborhoodId ?? ''} onChange={(e) => setGeoNeighborhoodId(e.target.value || null)} disabled={!geoZoneId}>
+                <option value="">—</option>
+                {neighborhoods.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
+              </select>
+            </Field>
+          </div>
+          <div className="mt-4">
             <Field label="Repère"><input className={inputCls} value={v.landmark ?? ''} placeholder="Face à…" onChange={(e) => set({ landmark: e.target.value })} /></Field>
-            <Field label="Quartier"><input className={`${inputCls} bg-surface-inset`} value={sheet.info.neighborhood ?? '—'} readOnly /></Field>
           </div>
           <label className="mt-4 flex items-center gap-3 text-[15px]">
             <input type="checkbox" className="h-5 w-5 accent-piment" checked={!v.hasPublicPlace} onChange={(e) => set({ hasPublicPlace: !e.target.checked })} />
-            Pas de lieu public (particulier) : masquer l’adresse
+            Pas de lieu public (particulier) : masquer l'adresse
           </label>
         </Card>
         <CoverPhotoCard posId={pos.id} byTeam />
+        <OtherPhotosCard posId={pos.id} byTeam />
         <Card title="Services et paiements">
           <div className="flex flex-wrap gap-2">{SERVICES.map(([k, label]) => (
             <button key={k} type="button" aria-pressed={v[k]} onClick={() => set({ [k]: !v[k] })}
               className={`rounded-full px-3 py-1.5 text-[13px] font-bold ${v[k] ? 'bg-ok-soft text-ok' : 'bg-argile text-ardoise line-through'}`}>{label}</button>))}
           </div>
-          <p className="m-0 mt-2 text-xs text-ardoise">Touche un service pour l’activer ou le retirer, puis « Enregistrer ».</p>
+          <p className="m-0 mt-2 text-xs text-ardoise">Touche un service pour l'activer ou le retirer, puis « Enregistrer ».</p>
         </Card>
       </form>
       <SheetSide pos={pos} sheet={sheet} onChange={onChange} />
