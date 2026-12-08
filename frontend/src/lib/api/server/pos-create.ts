@@ -33,9 +33,23 @@ export interface NewPosInput {
   facadePhoto?: string | null;
   otherPhotos?: string[];
   byTeam?: boolean;
+  zoneId?: string;
+  neighborhoodId?: string | null;
 }
 
 interface ZoneRow { id: string; name: string; code: string; boundaryGeoJson: Record<string, unknown> | null }
+
+function pointInPolygon(lat: number, lng: number, ring: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const lngi = ring[i][0], lati = ring[i][1];
+    const lngj = ring[j][0], latj = ring[j][1];
+    if ((lati > lat) !== (latj > lat) && lng < ((lngj - lngi) * (lat - lati)) / (latj - lati) + lngi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
 
 function findZone(zones: ZoneRow[], lat: number, lng: number): ZoneRow | undefined {
   for (const z of zones) {
@@ -43,11 +57,21 @@ function findZone(zones: ZoneRow[], lat: number, lng: number): ZoneRow | undefin
     if (!geo) continue;
     const coords = (geo as { coordinates?: number[][][][] }).coordinates?.[0]?.[0];
     if (!coords?.length) continue;
-    const xs = coords.map((p) => p[0]);
-    const ys = coords.map((p) => p[1]);
-    if (lng >= Math.min(...xs) && lng <= Math.max(...xs) && lat >= Math.min(...ys) && lat <= Math.max(...ys)) return z;
+    if (pointInPolygon(lat, lng, coords)) return z;
   }
-  return zones[0];
+  let best: ZoneRow | undefined;
+  let bestDist = Infinity;
+  for (const z of zones) {
+    const geo = z.boundaryGeoJson;
+    if (!geo) continue;
+    const coords = (geo as { coordinates?: number[][][][] }).coordinates?.[0]?.[0];
+    if (!coords?.length) continue;
+    const cx = coords.reduce((s, p) => s + p[0], 0) / coords.length;
+    const cy = coords.reduce((s, p) => s + p[1], 0) / coords.length;
+    const d = (lng - cx) ** 2 + (lat - cy) ** 2;
+    if (d < bestDist) { bestDist = d; best = z; }
+  }
+  return best ?? zones[0];
 }
 
 function generateQr(): string {
@@ -61,7 +85,7 @@ export function checkDuplicates(input: { name: string; lat: number; lng: number;
     || (distanceM(p.location, input) < 50 && slugify(p.name).includes(slugify(input.name).slice(0, 6))))).map((p) => p.name));
 }
 
-interface PosCreated { id: string; slug: string }
+interface PosCreated { id: string; slug: string; warnings?: string[] }
 
 export async function createPos(input: NewPosInput): Promise<PosCreated> {
   const me = await loadSession();
@@ -71,7 +95,7 @@ export async function createPos(input: NewPosInput): Promise<PosCreated> {
   if (!input.vendorId) throw new ApiError(ERR.VALIDATION, 'Vendeur obligatoire.', 400);
 
   const zones = await api<ZoneRow[]>('/zones', { query: { _t: Date.now() } });
-  const zone = findZone(zones, input.lat, input.lng);
+  const zone = (input.zoneId ? zones.find((z) => z.id === input.zoneId) : undefined) ?? findZone(zones, input.lat, input.lng);
   if (!zone) throw new ApiError('POS_OUTSIDE_ZONES', "Aucune zone configurée. Crée une zone d'abord.", 400);
 
   const slug = slugify(input.name);
@@ -86,6 +110,7 @@ export async function createPos(input: NewPosInput): Promise<PosCreated> {
       type: input.type,
       qrCode: generateQr(),
       zoneId: zone.id,
+      neighborhoodId: input.neighborhoodId ?? null,
       locationLat: input.lat,
       locationLng: input.lng,
       locationAccuracyM: input.accuracyM ?? null,
@@ -103,12 +128,13 @@ export async function createPos(input: NewPosInput): Promise<PosCreated> {
     },
   });
 
+  const warnings: string[] = [];
   if (input.facadePhoto) {
-    try { await apiUpload(`/media/upload/POS/${pos.id}`, input.facadePhoto, `facade-${slug}.jpg`); } catch (e) { console.error('[pos] facade upload', e); }
+    try { await apiUpload(`/media/upload/POS/${pos.id}`, input.facadePhoto, `facade-${slug}.jpg`); } catch (e) { console.error('[pos] facade upload', e); warnings.push('La photo de façade n\'a pas pu être envoyée.'); }
   }
   for (const [i, photo] of (input.otherPhotos ?? []).slice(0, 5).entries()) {
-    try { await apiUpload(`/media/upload/POS/${pos.id}`, photo, `${slug}-${i + 1}.jpg`); } catch (e) { console.error('[pos] photo upload', e); }
+    try { await apiUpload(`/media/upload/POS/${pos.id}`, photo, `${slug}-${i + 1}.jpg`); } catch (e) { console.error('[pos] photo upload', e); warnings.push(`La photo ${i + 1} n'a pas pu être envoyée.`); }
   }
 
-  return { id: pos.id, slug: pos.slug ?? slug };
+  return { id: pos.id, slug: pos.slug ?? slug, warnings: warnings.length ? warnings : undefined };
 }

@@ -176,8 +176,20 @@ export class UsersAdminService {
   }
 
   private async ensureVendor(user: User, createdById: string): Promise<void> {
-    const existing = await this.vendorRepo.findOne({ where: { userId: user.id } });
-    if (existing) return;
+    const byUser = await this.vendorRepo.findOne({ where: { userId: user.id } });
+    if (byUser) return;
+
+    if (user.phone) {
+      const byPhone = await this.vendorRepo.findOne({ where: { contactPhone: user.phone, userId: IsNull() } });
+      if (byPhone) {
+        byPhone.userId = user.id;
+        if (user.fullName) byPhone.displayName = user.fullName;
+        if (user.email && !byPhone.email) byPhone.email = user.email;
+        await this.vendorRepo.save(byPhone);
+        return;
+      }
+    }
+
     await this.vendorRepo.save(this.vendorRepo.create({
       displayName: user.fullName ?? 'Vendeur',
       contactPhone: user.phone ?? '',

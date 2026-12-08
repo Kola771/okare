@@ -58,10 +58,11 @@ export function CreatePosWizard({ afterCreate, particulierLocked = false, title 
     if (step < 3) return setStep(step + 1);
     setBusy(true);
     try {
-      const { id } = await createPos({ ...d, byTeam, vendorId, contactPhone: normalizePhone(d.contactPhone)!, whatsappPhone: normalizePhone(d.whatsappPhone)! });
+      const result = await createPos({ ...d, byTeam, vendorId, contactPhone: normalizePhone(d.contactPhone)!, whatsappPhone: normalizePhone(d.whatsappPhone)! });
       localStorage.removeItem(KEY);
-      toast('Point de vente publié !', 'success');
-      router.push(afterCreate(id));
+      if (result.warnings?.length) toast(`Point publié, mais : ${result.warnings.join(' ')}`, 'info');
+      else toast('Point de vente publié !', 'success');
+      router.push(afterCreate(result.id));
     } catch (err) {
       if (isApiError(err) && err.details) setErrors(err.details as Record<string, string>);
       toast(errorMessage(err), 'error');
