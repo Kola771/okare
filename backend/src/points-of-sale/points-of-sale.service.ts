@@ -76,7 +76,7 @@ export class PointsOfSaleService {
       await this.checkSlugUnique(dto.slug);
       await this.checkQrCodeUnique(dto.qrCode);
 
-      const pos = this.repo.create({ ...dto, createdById: userId });
+      const pos = this.repo.create({ ...dto, deliveryZoneIds: dto.deliveryZoneIds ?? [], createdById: userId });
       return await this.repo.save(pos);
     } catch (error) {
       if (error instanceof ConflictException) throw error;
@@ -94,9 +94,8 @@ export class PointsOfSaleService {
         await this.checkSlugUnique(dto.slug, id);
       }
 
-      Object.assign(pos, dto);
-      pos.updatedById = userId;
-      return await this.repo.save(pos);
+      await this.repo.update(id, { ...dto, updatedById: userId } as any);
+      return await this.findOne(id);
     } catch (error) {
       if (error instanceof NotFoundException || error instanceof ConflictException) throw error;
       this.logger.error(`Erreur lors de la modification du point de vente ${id}`, error);

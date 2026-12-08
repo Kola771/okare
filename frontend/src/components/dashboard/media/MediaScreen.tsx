@@ -1,10 +1,10 @@
 'use client';
 
 /**
- * Médiathèque — DB11 : toutes les photos du site (plats, façades, reçues sur WhatsApp). Les photos des vendeurs
- * passent en relecture avant d'être publiées ; celles reçues sur WhatsApp sont à associer à un point de vente.
+ * Médiathèque — DB11 : toutes les photos uploadées sur la plateforme.
+ * Affiche les photos depuis l'API NestJS GET /media.
  */
-import { Image as ImageIcon, Inbox, ListChecks } from 'lucide-react';
+import { Image as ImageIcon, AlertTriangle, CheckCircle } from 'lucide-react';
 import { useState } from 'react';
 import { getMediaLibrary, listTeamPos, type MediaRow } from '@/lib/api';
 import { PageHead, StatCard } from '@/components/admin/AdminParts';
@@ -17,10 +17,9 @@ import { MediaSheet } from './MediaSheet';
 import { MediaTile } from './MediaTile';
 import { UploadPhotos } from './UploadPhotos';
 
-type F = 'all' | 'DISH' | 'FACADE' | 'TO_REVIEW' | 'UNASSIGNED' | 'REJECTED';
+type F = 'all' | 'POS' | 'DISH' | 'REJECTED';
 const keep: Record<F, (m: MediaRow) => boolean> = {
-  all: () => true, DISH: (m) => m.kind === 'DISH', FACADE: (m) => m.kind === 'FACADE', TO_REVIEW: (m) => m.state === 'TO_REVIEW',
-  UNASSIGNED: (m) => m.unassigned, REJECTED: (m) => m.state === 'REJECTED',
+  all: () => true, POS: (m) => m.ownerType === 'POS', DISH: (m) => m.ownerType === 'DISH', REJECTED: (m) => m.status === 'REJECTED',
 };
 
 export function MediaScreen() {
@@ -39,18 +38,18 @@ export function MediaScreen() {
     <>
       <div className="flex flex-col gap-2">
         <Crumbs items={['Terrain', 'Médiathèque']} />
-        <PageHead title="Médiathèque" sub="Toutes les photos du site : plats, façades, photos reçues sur WhatsApp. Les photos des vendeurs passent en relecture avant d’être publiées."
+        <PageHead title="Médiathèque" sub="Toutes les photos uploadées : points de vente, plats."
           actions={<UploadPhotos points={pos.data ?? []} onDone={reload} />} />
       </div>
       <div className="grid gap-5 sm:grid-cols-3">
-        <StatCard icon={ImageIcon} label="Photos publiées" value={s.published.toLocaleString('fr-FR')} delta={`+${s.publishedMonth} ce mois`} />
-        <StatCard icon={ListChecks} label="À relire" value={s.toReview} delta="photos de vendeurs" tone="bad" />
-        <StatCard icon={Inbox} label="Non associées" value={s.unassigned} delta="reçues sur WhatsApp" tone="bad" />
+        <StatCard icon={ImageIcon} label="Total" value={s.total.toLocaleString('fr-FR')} delta={`${s.ready} prête${s.ready > 1 ? 's' : ''}`} />
+        <StatCard icon={CheckCircle} label="Prêtes" value={s.ready.toLocaleString('fr-FR')} delta="publiées" />
+        <StatCard icon={AlertTriangle} label="Refusées" value={s.rejected} delta="photos refusées" tone={s.rejected > 0 ? 'bad' : undefined} />
       </div>
-      <Card title="Toutes les photos" flush right={<span className="text-[13px] text-ardoise">WebP · 160, 640 et 1 200 px · métadonnées retirées</span>}>
+      <Card title="Toutes les photos" flush>
         <div className="px-5 pb-4">
-          <FilterChips value={f} onChange={setF} options={[['all', 'Toutes'], ['DISH', 'Plats'], ['FACADE', 'Façades'], ['TO_REVIEW', `À relire (${s.toReview})`],
-            ['UNASSIGNED', `Non associées (${s.unassigned})`], ['REJECTED', 'Refusées']]} />
+          <FilterChips value={f} onChange={setF} options={[['all', 'Toutes'], ['POS', 'Points de vente'], ['DISH', 'Plats'],
+            ['REJECTED', `Refusées (${s.rejected})`]]} />
         </div>
         {items.length ? (
           <div className="grid grid-cols-2 gap-3 px-5 pb-5 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))]">

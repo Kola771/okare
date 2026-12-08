@@ -1,60 +1,67 @@
 /**
- * Médiathèque (DB11) et photos des points — GET /admin/media · POST /admin/media/:id/(approve|reject|assign) ·
- * POST /media (envoi) · PUT /pos/:id/cover. Phase 1 : l'image compressée sur le téléphone est gardée telle quelle.
+ * Médiathèque (DB11) et photos des points — GET /media · DELETE /media/:id ·
+ * POST /media/upload/:ownerType/:ownerId. Basé sur l'API NestJS.
  */
 import 'server-only';
 import { db } from '@/mocks';
 import type { MediaKind, MockMedia } from '@/mocks/media';
-import { isTeam } from '@/shared/permissions';
 import { ApiError, ERR } from '../errors';
 import { api, apiUpload } from './http';
 import { assertPos, audit } from './mock/manage';
-import { newId, requireUser, simulate } from './mock/runtime';
+import { newId } from './mock/runtime';
 import { requireTeam } from './mock/team';
 
 const UPLOAD_ROOT = (process.env.OKARE_API_URL ?? '').replace(/\/api\/v1\/?$/, '') + '/uploads';
-interface MediaApiRow { id: string; ownerId: string; variants: Record<string, string>; status: string }
+interface MediaApiRow { id: string; ownerType: string; ownerId: string; variants: Record<string, string>; status: string; rejectionReason: string | null; createdAt: string }
 
-export type MediaState = 'PUBLISHED' | 'TO_REVIEW' | 'PROCESSING' | 'REJECTED';
+export type MediaState = 'READY' | 'PROCESSING' | 'REJECTED';
+
 export interface MediaRow {
-  id: string; fileName: string; src: string | null; kind: MediaKind; state: MediaState; unassigned: boolean; source: 'UPLOAD' | 'WHATSAPP';
-  owner: string; posId: string | null; uploadedBy: string; createdAt: string; sizeKb: number; rejectionReason: string | null;
-}
-export interface MediaLibrary { stats: { published: number; publishedMonth: number; toReview: number; unassigned: number }; items: MediaRow[] }
-
-const stateOf = (m: MockMedia): MediaState =>
-  m.status === 'REJECTED' ? 'REJECTED' : m.status === 'PROCESSING' ? 'PROCESSING' : m.review === 'PENDING' ? 'TO_REVIEW' : 'PUBLISHED';
-
-function posOf(m: MockMedia) {
-  if (!m.ownerId) return null;
-  if (m.ownerType === 'POS') return db.pointsOfSale.find((p) => p.id === m.ownerId) ?? null;
-  const dish = db.dishes.find((d) => d.id === m.ownerId);
-  return dish ? db.pointsOfSale.find((p) => p.id === dish.posId) ?? null : null;
+  id: string;
+  ownerType: string;
+  ownerId: string;
+  src: string | null;
+  srcLarge: string | null;
+  status: MediaState;
+  createdAt: string;
+  rejectionReason: string | null;
 }
 
-function row(m: MockMedia): MediaRow {
-  const pos = posOf(m);
+export interface MediaLibrary {
+  stats: { total: number; ready: number; rejected: number };
+  items: MediaRow[];
+}
+
+export async function getMediaLibrary(): Promise<MediaLibrary> {
+  const all = await api<MediaApiRow[]>('/media');
+  const items: MediaRow[] = all.map((m) => ({
+    id: m.id,
+    ownerType: m.ownerType,
+    ownerId: m.ownerId,
+    src: m.variants?.medium ? `${UPLOAD_ROOT}/${m.variants.medium}` : null,
+    srcLarge: m.variants?.large ? `${UPLOAD_ROOT}/${m.variants.large}` : null,
+    status: m.status as MediaState,
+    createdAt: m.createdAt,
+    rejectionReason: m.rejectionReason,
+  }));
   return {
-    id: m.id, fileName: m.fileName, src: m.variants.card ?? null, kind: m.kind, state: stateOf(m), unassigned: !m.ownerId, source: m.source,
-    owner: pos?.name ?? 'Reçue sur WhatsApp', posId: pos?.id ?? null, createdAt: m.createdAt, sizeKb: m.sizeKb, rejectionReason: m.rejectionReason,
-    uploadedBy: db.users.find((u) => u.id === m.uploadedById)?.fullName ?? 'Équipe',
+    stats: {
+      total: items.length,
+      ready: items.filter((m) => m.status === 'READY').length,
+      rejected: items.filter((m) => m.status === 'REJECTED').length,
+    },
+    items,
   };
 }
 
-export function getMediaLibrary(): Promise<MediaLibrary> {
-  return simulate(() => {
-    requireTeam('media.read');
-    const live = db.media.filter((m) => !m.deletedAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    const published = live.filter((m) => m.ownerId && stateOf(m) === 'PUBLISHED');
-    return {
-      stats: {
-        published: published.length, toReview: live.filter((m) => stateOf(m) === 'TO_REVIEW').length, unassigned: live.filter((m) => !m.ownerId).length,
-        publishedMonth: published.filter((m) => Date.now() - new Date(m.createdAt).getTime() < 30 * 86_400_000).length,
-      },
-      items: live.map(row),
-    };
-  });
+export async function deleteMedia(id: string): Promise<{ ok: true }> {
+  await api(`/media/${id}`, { method: 'DELETE' });
+  return { ok: true };
 }
+
+/* ------------------------------------------------------------------ */
+/* Fonctions mock conservées pour le registre (non appelées par l'UI) */
+/* ------------------------------------------------------------------ */
 
 function find(id: string) {
   const m = db.media.find((x) => x.id === id && !x.deletedAt);
@@ -62,8 +69,8 @@ function find(id: string) {
   return m;
 }
 
-/** Relecture : publier ou refuser (motif obligatoire) une photo envoyée par un vendeur. */
 export function reviewMedia(id: string, decision: 'approve' | 'reject', reason?: string): Promise<{ ok: true }> {
+  const { simulate } = require('./mock/runtime');
   return simulate(() => {
     const { user } = requireTeam('media.read');
     const m = find(id);
@@ -74,8 +81,8 @@ export function reviewMedia(id: string, decision: 'approve' | 'reject', reason?:
   });
 }
 
-/** Associer une photo reçue sur WhatsApp à un point de vente (façade ou autre photo). */
 export function assignMedia(id: string, posId: string, kind: 'FACADE' | 'OTHER'): Promise<{ ok: true }> {
+  const { simulate } = require('./mock/runtime');
   return simulate(() => {
     const { user } = requireTeam('media.read');
     const m = find(id);
@@ -87,24 +94,15 @@ export function assignMedia(id: string, posId: string, kind: 'FACADE' | 'OTHER')
   });
 }
 
-export function deleteMedia(id: string): Promise<{ ok: true }> {
-  return simulate(() => {
-    const { user } = requireTeam('media.read');
-    const m = find(id);
-    m.deletedAt = new Date().toISOString();
-    db.pointsOfSale.filter((p) => p.coverMediaId === m.id).forEach((p) => { p.coverMediaId = null; });
-    audit(user, 'media.delete', 'Media', m.id, null, null);
-    return { ok: true as const };
-  });
-}
+/* ------------------------------------------------------------------ */
+/* API réelle — photos d'un point de vente                            */
+/* ------------------------------------------------------------------ */
 
-/** Ajoute une photo à un point via l'API backend (upload multipart). */
 export async function addPosPhoto(posId: string, _kind: 'FACADE' | 'OTHER', dataUrl: string, fileName = 'photo.jpg', _byTeam = false): Promise<{ id: string; review: boolean }> {
   const result = await apiUpload<{ id: string }>(`/media/upload/POS/${posId}`, dataUrl, fileName);
   return { id: result.id, review: false };
 }
 
-/** Utilisé aussi par la création d'un point (pos-create). */
 export function storePhoto(posId: string, kind: 'FACADE' | 'OTHER', dataUrl: string, fileName: string, userId: string, trusted: boolean) {
   if (!/^data:image\/(jpeg|png|webp);base64,/.test(dataUrl)) throw new ApiError(ERR.VALIDATION, 'Format de photo non reconnu.', 400);
   const sizeKb = Math.round((dataUrl.length * 3) / 4 / 1024);
@@ -120,7 +118,6 @@ export function storePhoto(posId: string, kind: 'FACADE' | 'OTHER', dataUrl: str
   return { id: m.id, review: !trusted };
 }
 
-/** Photo de l'entrée d'un point (null = aucune, ou en attente de relecture pour le public). */
 export function coverOf(posId: string): { src: string; pending: boolean } | null {
   const pos = db.pointsOfSale.find((p) => p.id === posId);
   const m = db.media.find((x) => x.id === pos?.coverMediaId && !x.deletedAt && x.status === 'READY');
@@ -138,5 +135,19 @@ export async function removePosCover(posId: string): Promise<{ ok: true }> {
   const photos = await api<MediaApiRow[]>(`/media/owner/POS/${posId}`).catch(() => []);
   const cover = photos.find((m) => m.status === 'READY');
   if (cover) await api(`/media/${cover.id}`, { method: 'DELETE' });
+  return { ok: true };
+}
+
+export interface PosPhoto { id: string; src: string }
+
+export async function getPosPhotos(posId: string): Promise<PosPhoto[]> {
+  const photos = await api<MediaApiRow[]>(`/media/owner/POS/${posId}`).catch(() => []);
+  return photos
+    .filter((m) => m.status === 'READY' && m.variants?.medium)
+    .map((m) => ({ id: m.id, src: `${UPLOAD_ROOT}/${m.variants.medium}` }));
+}
+
+export async function removePosPhoto(mediaId: string): Promise<{ ok: true }> {
+  await api(`/media/${mediaId}`, { method: 'DELETE' });
   return { ok: true };
 }
