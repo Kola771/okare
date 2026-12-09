@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsObject,
   IsArray,
+  IsDateString,
   MaxLength,
   Min,
   Max,
@@ -137,4 +138,12 @@ export class UpdatePointOfSaleDto {
   @IsString()
   @IsOptional()
   vendorOffer?: string;
+
+  @IsDateString()
+  @IsOptional()
+  pricesCheckedAt?: string;
+
+  @IsDateString()
+  @IsOptional()
+  hoursConfirmedAt?: string;
 }
