@@ -32,7 +32,10 @@ export interface UserRow {
   scope: string;
   lastSeen: string | null;
   blocked: boolean;
+  blockedAt: string | null;
+  blockedReason: string | null;
   deleted: boolean;
+  deletedAt: string | null;
 }
 
 @Injectable()
@@ -64,7 +67,10 @@ export class UsersAdminService {
           name: u.fullName ?? 'Client',
           role: u.role,
           blocked: u.isBlocked,
+          blockedAt: u.blockedAt?.toISOString() ?? null,
+          blockedReason: u.blockedReason ?? null,
           deleted: !!u.deletedAt,
+          deletedAt: u.deletedAt?.toISOString() ?? null,
           lastSeen: u.lastSeenAt?.toISOString() ?? u.updatedAt?.toISOString() ?? null,
           phone,
           email: u.email ?? '',
@@ -169,6 +175,7 @@ export class UsersAdminService {
       const user = await this.findUser(id);
       user.isBlocked = blocked;
       user.blockedReason = blocked ? (reason ?? null) : null;
+      user.blockedAt = blocked ? new Date() : null;
       await this.userRepo.save(user);
       await this.audit(caller, blocked ? 'user.block' : 'user.unblock', 'User', id, null, { reason });
       return { ok: true };
