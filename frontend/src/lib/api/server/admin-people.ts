@@ -19,7 +19,7 @@ import { requireTeam } from './mock/team';
 /*  UTILISATEURS — branchés sur l'API NestJS /admin/users              */
 /* ------------------------------------------------------------------ */
 
-export interface AdminUserRow { id: string; name: string; phone: string; email: string; contact: string; role: Role; login: string; totp: string; scope: string; lastSeen: string | null; blocked: boolean; deleted: boolean }
+export interface AdminUserRow { id: string; name: string; phone: string; email: string; contact: string; role: Role; login: string; totp: string; scope: string; lastSeen: string | null; blocked: boolean; blockedAt: string | null; blockedReason: string | null; deleted: boolean; deletedAt: string | null }
 
 export function listUsers(): Promise<AdminUserRow[]> {
   return api<AdminUserRow[]>('/admin/users');
