@@ -18,4 +18,10 @@ export class CreateUserDto {
 
   @IsEnum(Role)
   role!: Role;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(4)
+  @MaxLength(255)
+  password?: string;
 }
