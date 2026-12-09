@@ -49,6 +49,12 @@ export class UsersAdminController {
     return this.service.remove(id, caller);
   }
 
+  @Patch(':id/restore')
+  @Roles(Role.ADMIN, Role.SUPER_ADMIN)
+  restore(@Param('id') id: string, @CurrentUser() caller: User) {
+    return this.service.restore(id, caller);
+  }
+
   @Patch(':id/block')
   @Roles(Role.ADMIN, Role.SUPER_ADMIN)
   setBlocked(@Param('id') id: string, @Body() dto: SetBlockedDto, @CurrentUser() caller: User) {

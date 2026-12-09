@@ -13,7 +13,7 @@ export function MediaSheet({ m, points, onClose, onDone }: { m: MediaRow | null;
   const [showDel, setShowDel] = useState(false);
   if (!m) return null;
 
-  const posName = m.ownerType === 'POS' ? points.find((p) => p.id === m.ownerId)?.name ?? null : null;
+  const posName = m.ownerName ?? (m.ownerType === 'POS' ? points.find((p) => p.id === m.ownerId)?.name ?? null : null);
   const run = (p: Promise<unknown>, ok: string) => p.then(() => { toast(ok, 'success'); setShowDel(false); onClose(); onDone(); }).catch((e) => toast(errorMessage(e), 'error'));
   const line = (k: string, v: React.ReactNode) => <div className="flex justify-between gap-3 border-t border-trait py-2 text-sm first:border-0"><span className="text-ardoise">{k}</span><b className="text-right">{v}</b></div>;
 

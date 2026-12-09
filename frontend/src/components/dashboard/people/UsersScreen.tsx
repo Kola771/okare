@@ -3,7 +3,7 @@
 /** Utilisateurs et rôles — CRUD complet : liste, création, édition, suppression, affectation de rôles, blocage. */
 import { Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { createUser, deleteUser, errorMessage, listUsers, setUserBlocked, setUserRole, updateUser, type AdminUserRow } from '@/lib/api';
+import { createUser, deleteUser, errorMessage, listUsers, restoreUser, setUserBlocked, setUserRole, updateUser, type AdminUserRow } from '@/lib/api';
 import { btn, PageHead, Pill } from '@/components/admin/AdminParts';
 import { Avatar, Card, Crumbs } from '@/components/admin/Card';
 import { DataTable, FilterChips, type Column } from '@/components/admin/DataTable';
@@ -16,7 +16,7 @@ import { RoleRightsCard } from './RoleRightsCard';
 
 export const ROLE_FR: Record<Role, string> = { CLIENT: 'Client', VENDOR: 'Vendeur', FIELD_AGENT: 'Agent terrain', ADMIN: 'Admin', SUPER_ADMIN: 'Super-admin' };
 const ROLE_TONE: Record<Role, 'neutral' | 'ok' | 'piment' | 'warn'> = { CLIENT: 'neutral', VENDOR: 'ok', FIELD_AGENT: 'warn', ADMIN: 'warn', SUPER_ADMIN: 'piment' };
-type F = 'all' | Role | 'blocked';
+type F = 'all' | Role | 'blocked' | 'deleted';
 
 export function ago(iso: string | null, now = Date.now()): string {
   if (!iso) return '—';
@@ -40,7 +40,14 @@ export function UsersScreen() {
 
   if (list.error) return <ErrorState message={list.error} onRetry={list.reload} />;
   if (list.loading || !list.data) return <LoadingList count={4} className="h-14" />;
-  const rows = list.data.filter((u) => (f === 'all' ? true : f === 'blocked' ? u.blocked : f === 'ADMIN' ? u.role === 'ADMIN' || u.role === 'SUPER_ADMIN' : u.role === f));
+  const rows = list.data.filter((u) => {
+    if (f === 'deleted') return u.deleted;
+    if (u.deleted) return false;
+    if (f === 'all') return true;
+    if (f === 'blocked') return u.blocked;
+    if (f === 'ADMIN') return u.role === 'ADMIN' || u.role === 'SUPER_ADMIN';
+    return u.role === f;
+  });
   const done = (msg: string) => { toast(msg, 'success'); setManage(null); setFormOpen(false); setEditTarget(null); setDeleteTarget(null); void list.reload(); };
 
   const cols: Column<AdminUserRow>[] = [
@@ -52,7 +59,10 @@ export function UsersScreen() {
     { key: 't', label: '2FA', render: (u) => (u.totp === '—' ? <Pill>—</Pill> : <Pill tone={u.totp === 'Activée' ? 'ok' : 'bad'}>{u.totp}</Pill>) },
     { key: 's', label: 'Périmètre', render: (u) => u.scope },
     { key: 'd', label: 'Activité', render: (u) => ago(u.lastSeen) },
-    { key: 'a', label: '', render: (u) => (
+    { key: 'a', label: '', render: (u) => u.deleted ? (
+      <button type="button" className="text-sm font-semibold text-piment underline"
+        onClick={() => restoreUser(u.id).then(() => done('Utilisateur restauré')).catch((e) => toast(errorMessage(e), 'error'))}>Restaurer</button>
+    ) : (
       <span className="flex gap-2">
         <button type="button" className="text-sm font-semibold text-piment underline" onClick={() => { setEditTarget(u); setFormOpen(true); }}>Modifier</button>
         <button type="button" className="text-sm font-semibold text-piment underline" onClick={() => { setManage(u); setRole(u.role); }}>Rôle</button>
@@ -70,7 +80,7 @@ export function UsersScreen() {
       </div>
       <Card title="Comptes" flush right={<span className="text-[13px] text-ardoise">{list.data.length} utilisateur{list.data.length > 1 ? 's' : ''}</span>}>
         <div className="px-5 pb-4">
-          <FilterChips value={f} onChange={setF} options={[['all', 'Tous'], ['CLIENT', 'Clients'], ['VENDOR', 'Vendeurs'], ['FIELD_AGENT', 'Agents'], ['ADMIN', 'Admins'], ['blocked', 'Bloqués']]} />
+          <FilterChips value={f} onChange={setF} options={[['all', 'Tous'], ['CLIENT', 'Clients'], ['VENDOR', 'Vendeurs'], ['FIELD_AGENT', 'Agents'], ['ADMIN', 'Admins'], ['blocked', 'Bloqués'], ['deleted', 'Supprimés']]} />
         </div>
         <DataTable bare columns={cols} rows={rows} />
       </Card>
@@ -114,6 +124,12 @@ export function UsersScreen() {
   );
 }
 
+function generatePassword(fullName: string, role: Role): string {
+  const first = fullName.trim().split(/\s+/)[0] ?? '';
+  const capitalized = first.charAt(0).toUpperCase() + first.slice(1).toLowerCase();
+  return `${capitalized}@${role.toLowerCase()}${new Date().getFullYear()}`;
+}
+
 function UserFormSheet({ open, onClose, target, onDone }: {
   open: boolean; onClose: () => void; target: AdminUserRow | null; onDone: (msg: string) => void;
 }) {
@@ -141,6 +157,7 @@ function UserFormSheet({ open, onClose, target, onDone }: {
   }, [open, target]);
 
   const valid = name.trim().length >= 2;
+  const password = !isEdit && valid ? generatePassword(name, role) : '';
 
   async function handleSubmit() {
     if (!valid) return;
@@ -150,7 +167,7 @@ function UserFormSheet({ open, onClose, target, onDone }: {
         await updateUser(target.id, { fullName: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, role });
         onDone('Utilisateur modifié');
       } else {
-        await createUser({ fullName: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, role });
+        await createUser({ fullName: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, role, password });
         onDone('Utilisateur créé');
       }
     } catch (e) {
@@ -191,6 +208,14 @@ function UserFormSheet({ open, onClose, target, onDone }: {
             ))}
           </div>
         </div>
+        {!isEdit && password && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-semibold text-encre">Mot de passe généré</span>
+            <div className="flex h-12 items-center rounded-field border border-bordure-douce bg-sable/40 px-4 text-[15px] font-mono select-all">
+              {password}
+            </div>
+          </div>
+        )}
       </div>
       <div className="flex justify-end gap-3 pt-2">
         <button type="button" className={btn.secondary} onClick={onClose}>Annuler</button>

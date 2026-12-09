@@ -31,8 +31,8 @@ export function MediaTile({ m, onOpen }: { m: MediaRow; onOpen: () => void }) {
     <button type="button" onClick={onOpen} className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-trait bg-surface text-left hover:shadow-[0_8px_24px_-12px_rgba(28,25,23,0.35)]">
       <span className="block aspect-[4/3] w-full overflow-hidden"><MediaThumb m={m} /></span>
       <span className="flex min-w-0 flex-col gap-0.5 p-2.5">
-        <b className="truncate text-[13px]">{ownerLabel(m.ownerType)}</b>
-        <span className="truncate text-xs text-ardoise">{new Date(m.createdAt).toLocaleDateString('fr-FR')}</span>
+        <b className="truncate text-[13px]">{m.ownerName ?? ownerLabel(m.ownerType)}</b>
+        <span className="truncate text-xs text-ardoise">{ownerLabel(m.ownerType)} · {new Date(m.createdAt).toLocaleDateString('fr-FR')}</span>
         <span className="mt-0.5 flex flex-wrap gap-1"><Pill tone={STATE[m.status][1]}>{STATE[m.status][0]}</Pill></span>
       </span>
     </button>

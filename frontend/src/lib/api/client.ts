@@ -22,6 +22,7 @@ function call<K extends keyof Registry>(name: K): Fn<K> {
 }
 
 export const createUser = call('createUser');
+export const restoreUser = call('restoreUser');
 export const updateUser = call('updateUser');
 export const deleteUser = call('deleteUser');
 export const addFavorite = call('addFavorite');

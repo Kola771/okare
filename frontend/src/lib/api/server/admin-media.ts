@@ -20,6 +20,7 @@ export interface MediaRow {
   id: string;
   ownerType: string;
   ownerId: string;
+  ownerName: string | null;
   src: string | null;
   srcLarge: string | null;
   status: MediaState;
@@ -32,12 +33,32 @@ export interface MediaLibrary {
   items: MediaRow[];
 }
 
+interface PosMinRow { id: string; name: string }
+interface DishMinRow { id: string; posId: string }
+
 export async function getMediaLibrary(): Promise<MediaLibrary> {
-  const all = await api<MediaApiRow[]>('/media');
+  const [all, posList, dishList] = await Promise.all([
+    api<MediaApiRow[]>('/media'),
+    api<PosMinRow[]>('/points-of-sale').catch(() => [] as PosMinRow[]),
+    api<DishMinRow[]>('/dishes').catch(() => [] as DishMinRow[]),
+  ]);
+  const posMap = new Map(posList.map((p) => [p.id, p.name]));
+  const dishPosMap = new Map(dishList.map((d) => [d.id, d.posId]));
+
+  function resolveOwnerName(m: MediaApiRow): string | null {
+    if (m.ownerType === 'POS') return posMap.get(m.ownerId) ?? null;
+    if (m.ownerType === 'DISH') {
+      const posId = dishPosMap.get(m.ownerId);
+      return posId ? posMap.get(posId) ?? null : null;
+    }
+    return null;
+  }
+
   const items: MediaRow[] = all.map((m) => ({
     id: m.id,
     ownerType: m.ownerType,
     ownerId: m.ownerId,
+    ownerName: resolveOwnerName(m),
     src: m.variants?.medium ? `${UPLOAD_ROOT}/${m.variants.medium}` : null,
     srcLarge: m.variants?.large ? `${UPLOAD_ROOT}/${m.variants.large}` : null,
     status: m.status as MediaState,

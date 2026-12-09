@@ -19,13 +19,13 @@ import { requireTeam } from './mock/team';
 /*  UTILISATEURS — branchés sur l'API NestJS /admin/users              */
 /* ------------------------------------------------------------------ */
 
-export interface AdminUserRow { id: string; name: string; phone: string; email: string; contact: string; role: Role; login: string; totp: string; scope: string; lastSeen: string | null; blocked: boolean }
+export interface AdminUserRow { id: string; name: string; phone: string; email: string; contact: string; role: Role; login: string; totp: string; scope: string; lastSeen: string | null; blocked: boolean; deleted: boolean }
 
 export function listUsers(): Promise<AdminUserRow[]> {
   return api<AdminUserRow[]>('/admin/users');
 }
 
-export interface CreateUserInput { fullName: string; phone?: string; email?: string; role: Role }
+export interface CreateUserInput { fullName: string; phone?: string; email?: string; role: Role; password?: string }
 
 export function createUser(input: CreateUserInput): Promise<{ id: string }> {
   return api<{ id: string }>('/admin/users', { method: 'POST', body: input });
@@ -39,6 +39,10 @@ export function updateUser(userId: string, input: UpdateUserInput): Promise<{ ok
 
 export function deleteUser(userId: string): Promise<{ ok: true }> {
   return api<{ ok: true }>(`/admin/users/${userId}`, { method: 'DELETE' });
+}
+
+export function restoreUser(userId: string): Promise<{ ok: true }> {
+  return api<{ ok: true }>(`/admin/users/${userId}/restore`, { method: 'PATCH' });
 }
 
 export function setUserBlocked(userId: string, blocked: boolean, reason?: string): Promise<{ ok: true }> {

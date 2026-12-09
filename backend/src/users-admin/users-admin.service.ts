@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
+import * as argon2 from 'argon2';
 import { User, Role } from '@/entities/user.entity';
 import { AuditLog } from '@/entities/audit-log.entity';
 import { AgentZone } from '@/entities/agent-zone.entity';
@@ -31,6 +32,7 @@ export interface UserRow {
   scope: string;
   lastSeen: string | null;
   blocked: boolean;
+  deleted: boolean;
 }
 
 @Injectable()
@@ -49,19 +51,20 @@ export class UsersAdminService {
   async findAll(caller: User): Promise<UserRow[]> {
     try {
       const isSuperAdmin = caller.role === Role.SUPER_ADMIN;
-      const users = await this.userRepo.find({ where: { deletedAt: IsNull() }, order: { createdAt: 'DESC' } });
+      const users = await this.userRepo.find({ order: { createdAt: 'DESC' }, withDeleted: true });
 
       const rows: UserRow[] = [];
       for (const u of users) {
         const team = TEAM_ROLES.has(u.role);
         const showPhone = team || u.role === Role.VENDOR || isSuperAdmin;
         const phone = showPhone ? (u.phone ?? '') : maskPhone(u.phone);
-        const scope = await this.computeScope(u);
+        const scope = u.deletedAt ? '—' : await this.computeScope(u);
         rows.push({
           id: u.id,
           name: u.fullName ?? 'Client',
           role: u.role,
           blocked: u.isBlocked,
+          deleted: !!u.deletedAt,
           lastSeen: u.lastSeenAt?.toISOString() ?? u.updatedAt?.toISOString() ?? null,
           phone,
           email: u.email ?? '',
@@ -88,7 +91,8 @@ export class UsersAdminService {
         const dup = await this.userRepo.findOne({ where: { email: dto.email, deletedAt: IsNull() }, select: { id: true } });
         if (dup) throw new ConflictException('Cet e-mail est déjà utilisé.');
       }
-      const user = this.userRepo.create({ fullName: dto.fullName, phone: dto.phone ?? null, email: dto.email ?? null, role: dto.role });
+      const passwordHash = dto.password ? await argon2.hash(dto.password, { type: argon2.argon2id }) : null;
+      const user = this.userRepo.create({ fullName: dto.fullName, phone: dto.phone ?? null, email: dto.email ?? null, role: dto.role, passwordHash });
       const saved = await this.userRepo.save(user);
       if (dto.role === Role.VENDOR) await this.ensureVendor(saved, caller.id);
       await this.audit(caller, 'user.create', 'User', saved.id, null, { fullName: dto.fullName, role: dto.role });
@@ -117,6 +121,7 @@ export class UsersAdminService {
       if (dto.email !== undefined) user.email = dto.email || null;
       if (dto.role !== undefined) user.role = dto.role;
       await this.userRepo.save(user);
+      if (dto.role === Role.VENDOR) await this.ensureVendor(user, caller.id);
       await this.audit(caller, 'user.update', 'User', id, before, { fullName: user.fullName, phone: user.phone, email: user.email, role: user.role });
       return { ok: true };
     } catch (error) {
@@ -140,6 +145,21 @@ export class UsersAdminService {
       if (error instanceof NotFoundException || error instanceof ForbiddenException) throw error;
       this.logger.error(`Erreur deleteUser ${id}`, error);
       throw new InternalServerErrorException('Impossible de supprimer cet utilisateur.');
+    }
+  }
+
+  async restore(id: string, caller: User): Promise<{ ok: true }> {
+    try {
+      const user = await this.userRepo.findOne({ where: { id }, withDeleted: true });
+      if (!user) throw new NotFoundException('Utilisateur introuvable.');
+      if (!user.deletedAt) throw new ConflictException('Cet utilisateur n\'est pas supprimé.');
+      await this.userRepo.recover(user);
+      await this.audit(caller, 'user.restore', 'User', id, null, null);
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof NotFoundException || error instanceof ConflictException) throw error;
+      this.logger.error(`Erreur restoreUser ${id}`, error);
+      throw new InternalServerErrorException('Impossible de restaurer cet utilisateur.');
     }
   }
 
