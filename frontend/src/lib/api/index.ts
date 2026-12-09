@@ -14,6 +14,7 @@ export type { AdminZoneRow, PriceGridRow, ZoneInput } from './server/admin-zones
 export type { Geography, GeoCityRow, GeoCountryRow, GeoNeighborhoodRow } from './server/admin-geo';
 export type { AdRow, PosSheet } from './server/admin-sheet';
 export type { AdminClaimRow, MyClaim } from './server/claims';
+export type { SearchResult } from './server/admin-search';
 export type { MediaLibrary, MediaRow, MediaState, PosPhoto } from './server/admin-media';
 export type { TeamFilter } from '@/shared/team-filter';
 export type { AdminReportRow, AdminUserRow } from './server/admin-people';

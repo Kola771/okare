@@ -32,13 +32,18 @@ export class VendorsService {
     private readonly userRepo: Repository<User>,
   ) {}
 
-  /** Retourne tous les vendeurs actifs (non supprimés) triés par nom. */
-  async findAll(): Promise<Vendor[]> {
+  /** Retourne tous les vendeurs actifs (non supprimés) triés par nom. ?q filtre par nom ou téléphone. */
+  async findAll(q?: string): Promise<Vendor[]> {
     try {
-      return await this.repo.find({
-        order: { displayName: 'ASC' },
-        relations: ['user'],
-      });
+      const qb = this.repo.createQueryBuilder('v')
+        .leftJoinAndSelect('v.user', 'user')
+        .where('v.deletedAt IS NULL')
+        .orderBy('v.displayName', 'ASC');
+      if (q?.trim()) {
+        const like = `%${q.trim().toLowerCase()}%`;
+        qb.andWhere('(LOWER(v.displayName) LIKE :q OR LOWER(v.contactName) LIKE :q OR v.contactPhone LIKE :q)', { q: like });
+      }
+      return await qb.getMany();
     } catch (error) {
       this.logger.error('Erreur lors de la récupération des vendeurs', error);
       throw new InternalServerErrorException('Impossible de récupérer la liste des vendeurs.');

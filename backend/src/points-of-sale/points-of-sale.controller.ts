@@ -5,6 +5,7 @@ import {
   Patch,
   Delete,
   Param,
+  Query,
   Body,
   UseGuards,
 } from '@nestjs/common';
@@ -33,11 +34,11 @@ import { Role, User } from '@/entities/user.entity';
 export class PointsOfSaleController {
   constructor(private readonly posService: PointsOfSaleService) {}
 
-  /** Liste tous les points de vente actifs. */
+  /** Liste tous les points de vente actifs. ?q= filtre par nom. */
   @Get()
   @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.SUPER_ADMIN)
-  findAll() {
-    return this.posService.findAll();
+  findAll(@Query('q') q?: string) {
+    return this.posService.findAll(q);
   }
 
   /** Récupère les POS d'un vendeur donné. */

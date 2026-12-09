@@ -5,6 +5,7 @@ import {
   Patch,
   Delete,
   Param,
+  Query,
   Body,
   UseGuards,
 } from '@nestjs/common';
@@ -33,11 +34,11 @@ import { Role, User } from '@/entities/user.entity';
 export class VendorsController {
   constructor(private readonly vendorsService: VendorsService) {}
 
-  /** Liste tous les vendeurs actifs — réservé aux ADMIN, FIELD_AGENT et SUPER_ADMIN. */
+  /** Liste tous les vendeurs actifs. ?q= filtre par nom ou téléphone. */
   @Get()
   @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.SUPER_ADMIN)
-  findAll() {
-    return this.vendorsService.findAll();
+  findAll(@Query('q') q?: string) {
+    return this.vendorsService.findAll(q);
   }
 
   /** Récupère un vendeur par son UUID — réservé aux ADMIN, FIELD_AGENT et SUPER_ADMIN. */

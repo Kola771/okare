@@ -4,11 +4,12 @@
  * Coquille « admin template » (VD1–VD9, DB1–DB12) : barre latérale à sections, en-tête (recherche, sélecteur,
  * notifications, avatar), fond gris clair. Sous 1024 px : titre en haut et barre de navigation en bas (mobile d'abord).
  */
-import { Bell, LogOut, Search, type LucideIcon } from 'lucide-react';
+import { Bell, LogOut, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useSession } from '@/components/providers/SessionProvider';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { SearchPalette } from './SearchPalette';
 
 export interface NavItem {
   href: string;
@@ -80,11 +81,7 @@ export function AdminShell({ tag, sections, mobileNav, aside, headerExtra, user,
       </nav>
       <div className="flex min-w-0 flex-1 flex-col pb-[76px] lg:pb-0">
         <header className="hidden flex-wrap items-center gap-3.5 border-b border-trait bg-surface px-7 py-3 lg:flex">
-          <label className="flex min-h-11 max-w-[440px] flex-[1_1_260px] items-center gap-2.5 rounded-xl border border-trait px-3">
-            <Search size={18} className="text-ardoise" />
-            <input placeholder={searchPlaceholder} aria-label="Recherche" className="min-w-0 flex-1 border-0 bg-transparent text-sm outline-none" />
-            <span className="rounded-md border border-trait px-1.5 py-0.5 text-xs text-pierre">Ctrl K</span>
-          </label>
+          <SearchPalette placeholder={searchPlaceholder} />
           <div className="flex-1" />
           {headerExtra}
           <ThemeToggle />

@@ -48,6 +48,7 @@ import { RolePermissionsModule } from './role-permissions/role-permissions.modul
 import { SessionsModule } from './sessions/sessions.module';
 import { UsersAdminModule } from './users-admin/users-admin.module';
 import { GeographyAdminModule } from './geography-admin/geography-admin.module';
+import { AdminDashboardModule } from './admin-dashboard/admin-dashboard.module';
 
 @Module({
   imports: [
@@ -97,6 +98,7 @@ import { GeographyAdminModule } from './geography-admin/geography-admin.module';
     SessionsModule,
     UsersAdminModule,
     GeographyAdminModule,
+    AdminDashboardModule,
   ],
   providers: [
     {

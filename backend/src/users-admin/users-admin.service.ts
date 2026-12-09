@@ -51,10 +51,17 @@ export class UsersAdminService {
     @InjectRepository(Zone) private readonly zoneRepo: Repository<Zone>,
   ) {}
 
-  async findAll(caller: User): Promise<UserRow[]> {
+  async findAll(caller: User, q?: string): Promise<UserRow[]> {
     try {
       const isSuperAdmin = caller.role === Role.SUPER_ADMIN;
-      const users = await this.userRepo.find({ order: { createdAt: 'DESC' }, withDeleted: true });
+      const qb = this.userRepo.createQueryBuilder('u')
+        .withDeleted()
+        .orderBy('u.createdAt', 'DESC');
+      if (q?.trim()) {
+        const like = `%${q.trim().toLowerCase()}%`;
+        qb.where('(LOWER(u.fullName) LIKE :q OR u.phone LIKE :q OR LOWER(u.email) LIKE :q)', { q: like });
+      }
+      const users = await qb.getMany();
 
       const rows: UserRow[] = [];
       for (const u of users) {

@@ -27,13 +27,20 @@ export class PointsOfSaleService {
     private readonly repo: Repository<PointOfSale>,
   ) {}
 
-  /** Retourne tous les points de vente actifs triés par nom, avec vendeur et zone. */
-  async findAll(): Promise<PointOfSale[]> {
+  /** Retourne tous les points de vente actifs triés par nom, avec vendeur et zone. ?q filtre par nom. */
+  async findAll(q?: string): Promise<PointOfSale[]> {
     try {
-      return await this.repo.find({
-        order: { name: 'ASC' },
-        relations: ['vendor', 'zone', 'zone.category', 'zone.city'],
-      });
+      const qb = this.repo.createQueryBuilder('pos')
+        .leftJoinAndSelect('pos.vendor', 'vendor')
+        .leftJoinAndSelect('pos.zone', 'zone')
+        .leftJoinAndSelect('zone.category', 'category')
+        .leftJoinAndSelect('zone.city', 'city')
+        .where('pos.deletedAt IS NULL')
+        .orderBy('pos.name', 'ASC');
+      if (q?.trim()) {
+        qb.andWhere('LOWER(pos.name) LIKE :q', { q: `%${q.trim().toLowerCase()}%` });
+      }
+      return await qb.getMany();
     } catch (error) {
       this.logger.error('Erreur lors de la récupération des points de vente', error);
       throw new InternalServerErrorException('Impossible de récupérer la liste des points de vente.');
