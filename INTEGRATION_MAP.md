@@ -9,6 +9,48 @@
 
 ---
 
+## Changelog — Branche `fix/dashboard-corrections-audit-log` (10/12/2026)
+
+### Corrections dashboard
+
+| Correctif | Fichiers | Détail |
+|---|---|---|
+| Prix non vérifiés « 99 j » | `admin-dashboard.service.ts`, `admin-pos.ts` | Fallback sur `createdAt` au lieu du magic number 99 quand `pricesCheckedAt` est null. |
+| Double pagination `/dashboard/audit` | `ControlScreens.tsx` | `DataTable` utilise sa pagination intégrée (desktop) ; `Pager` uniquement sur les cartes mobiles. |
+| Export CSV `/dashboard/audit` | `ControlScreens.tsx` | Ajout de la fonction `exportCsv()` sur le bouton « Exporter CSV » (BOM UTF-8, séparateur `;`). |
+| Rechargement après modification POS | `points-of-sale.service.ts`, `SheetInfo.tsx` | Backend incrémente `version` sur PATCH ; frontend sync via `useEffect` sur changement de version. |
+
+### Intégration APIs journal d'audit
+
+| Page / Onglet | Fonction mock remplacée | Endpoint API | Fichiers |
+|---|---|---|---|
+| `/dashboard/audit` | `listAudit()` | `GET /audit-logs` (enrichi : résolution noms acteurs) | `admin-people.ts`, `audit-logs.service.ts`, `audit-logs.module.ts` |
+| `/dashboard/points/:id?tab=history` | `getPosHistory()` | `GET /audit-logs/entity/PointOfSale/:posId` | `admin-pos.ts`, `DetailTabs.tsx` |
+
+### Audit logging — toutes les actions POS et entités liées
+
+Chaque service injecte `AuditLog` repo et enregistre les mutations avec before/after JSON.
+
+| Service | Actions auditées | entityType |
+|---|---|---|
+| `points-of-sale.service.ts` | create, update, delete, restore | `PointOfSale` |
+| `media.service.ts` | upload, update, delete | `Media` |
+| `dishes.service.ts` | create, update, delete | `Dish` |
+| `dish-categories.service.ts` | create, update, delete | `DishCategory` |
+| `daily-specials.service.ts` | create, update, delete | `DailySpecial` |
+
+Pattern : chaque contrôleur passe `User` (et non `user.id`) au service. Le service appelle `this.audit(caller, action, entityId, before, after)` après chaque mutation.
+
+### Affichage de tous les POS (y compris supprimés)
+
+| Changement | Fichier | Détail |
+|---|---|---|
+| Paramètre `includeDeleted` | `points-of-sale.controller.ts`, `points-of-sale.service.ts` | `GET /points-of-sale?includeDeleted=1` utilise `withDeleted()` dans le QueryBuilder. |
+| Nouveaux filtres frontend | `PointsList.tsx`, `admin-pos.ts` | Filtres « Archivés » et « Supprimés » ajoutés. `PosFilter` étendu avec `'archived'` et `'deleted'`. |
+| Statut « Supprimé » | `PointsList.tsx` | Pill rouge « Supprimé » affiché quand `deletedAt` est non null. |
+
+---
+
 ## 0. AUTH — BLOQUEUR PRINCIPAL
 
 > Tout le reste dépend de l'authentification. À faire en premier.
@@ -398,7 +440,7 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 | `updatePosInfo` | `PATCH /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Modification du POS via l'API (name, type, whatsapp, etc.). Validation côté frontend avant appel. |
 | `deletePos` | `DELETE /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Soft-delete via l'API. |
 | `getPosAds` | `GET /api/v1/subscriptions?posId=` | 🔧 | CRUD existe. Reste mock (données d'exemple). |
-| `getPosHistory` | `GET /api/v1/audit-logs?entityId=:posId` | 🔧 | CRUD existe. Reste mock. |
+| `getPosHistory` | `GET /api/v1/audit-logs/entity/PointOfSale/:posId` | ✅ INTÉGRÉ | Branché sur l'API. Résolution noms acteurs. |
 | Menu (getMenu, saveDish, dishAction, repeatYesterdaySpecials) | `GET/POST/PATCH/DELETE /dishes` + `/daily-specials` + `/dish-categories` | ✅ INTÉGRÉ | Menu complet branché sur l'API. |
 | Horaires (saveOpeningHours, setDayStatus) | `PATCH /points-of-sale/:id` + `GET/POST/DELETE /pos-day-overrides` | ✅ INTÉGRÉ | Horaires, politique jours fériés, overrides intégrés. |
 | markPricesChecked | `PATCH /points-of-sale/:id` | ✅ INTÉGRÉ | Envoie `pricesCheckedAt`. |
@@ -520,7 +562,7 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `listAudit` | `GET /api/v1/audit-logs?limit=200` | ✅ | Existe. **Enrichir** : joindre `users` pour `who` et `role`. |
+| `listAudit` | `GET /api/v1/audit-logs` | ✅ INTÉGRÉ | Enrichi : résolution noms acteurs, detail from `after` JSON. Export CSV côté client. |
 
 ---
 
@@ -665,7 +707,7 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 ### CRUDs existants réutilisables directement (avec enrichissements)
 - `GET/POST/DELETE /favorites` → favoris basiques ✅
 - `GET/POST/PATCH/DELETE /role-permissions` → droits (adapter la shape) 🔧
-- `GET /audit-logs` → journal (enrichir avec user fullName) 🔧
+- `GET /audit-logs` → journal (enrichi avec user fullName + detail) ✅
 - `GET/POST/PATCH /reports` → signalements (enrichir avec posName) 🔧
 - `GET/PATCH /claim-requests` → demandes (enrichir avec vendor/requester details) 🔧
 - `GET/POST /countries`, `GET/POST /cities`, `GET/POST/PATCH/DELETE /neighborhoods` → géo ✅

@@ -4,9 +4,10 @@ import { DailySpecialsController } from './daily-specials.controller';
 import { DailySpecialsService } from './daily-specials.service';
 import { AuthModule } from '@/auth/auth.module';
 import { DailySpecial } from '@/entities/daily-special.entity';
+import { AuditLog } from '@/entities/audit-log.entity';
 
 @Module({
-  imports: [AuthModule, TypeOrmModule.forFeature([DailySpecial])],
+  imports: [AuthModule, TypeOrmModule.forFeature([DailySpecial, AuditLog])],
   controllers: [DailySpecialsController],
   providers: [DailySpecialsService],
   exports: [DailySpecialsService],

@@ -61,20 +61,20 @@ export class DailySpecialsController {
   @Post()
   @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.VENDOR, Role.SUPER_ADMIN)
   create(@Body() dto: CreateDailySpecialDto, @CurrentUser() user: User) {
-    return this.service.create(dto, user.id);
+    return this.service.create(dto, user);
   }
 
   /** Modifie un plat du jour existant. */
   @Patch(':id')
   @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.VENDOR, Role.SUPER_ADMIN)
-  update(@Param('id') id: string, @Body() dto: UpdateDailySpecialDto) {
-    return this.service.update(id, dto);
+  update(@Param('id') id: string, @Body() dto: UpdateDailySpecialDto, @CurrentUser() user: User) {
+    return this.service.update(id, dto, user);
   }
 
   /** Supprime un plat du jour. */
   @Delete(':id')
   @Roles(Role.ADMIN, Role.SUPER_ADMIN)
-  remove(@Param('id') id: string) {
-    return this.service.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: User) {
+    return this.service.remove(id, user);
   }
 }

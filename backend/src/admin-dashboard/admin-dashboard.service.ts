@@ -173,7 +173,8 @@ export class AdminDashboardService {
 
     const result: { posId: string; name: string; type: string; zone: string; problem: string }[] = [];
     for (const p of allPos) {
-      const stale = p.pricesCheckedAt ? Math.floor((now - p.pricesCheckedAt.getTime()) / 86_400_000) : 99;
+      const ref = p.pricesCheckedAt ?? p.createdAt;
+      const stale = Math.floor((now - ref.getTime()) / 86_400_000);
       const reports = reportMap.get(p.id) ?? 0;
       const problem = p.responseRate != null && p.responseRate < 0.5
         ? `Réponse ${Math.round(p.responseRate * 100)} %`

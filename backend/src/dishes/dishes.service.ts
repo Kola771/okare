@@ -8,16 +8,11 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Not, Repository } from 'typeorm';
 import { Dish } from '@/entities/dish.entity';
+import { AuditLog } from '@/entities/audit-log.entity';
+import { User } from '@/entities/user.entity';
 import { CreateDishDto } from './dto/create-dish.dto';
 import { UpdateDishDto } from './dto/update-dish.dto';
 
-/**
- * Service CRUD pour la table "dishes" (plats).
- *
- * - Chaque plat appartient à un point de vente ; le slug est unique par POS.
- * - Soft delete : les plats ne sont jamais supprimés physiquement.
- * - Compatible PostgreSQL et MySQL via TypeORM.
- */
 @Injectable()
 export class DishesService {
   private readonly logger = new Logger(DishesService.name);
@@ -25,9 +20,10 @@ export class DishesService {
   constructor(
     @InjectRepository(Dish)
     private readonly repo: Repository<Dish>,
+    @InjectRepository(AuditLog)
+    private readonly auditRepo: Repository<AuditLog>,
   ) {}
 
-  /** Retourne tous les plats triés par ordre puis par nom. */
   async findAll(): Promise<Dish[]> {
     try {
       return await this.repo.find({
@@ -40,7 +36,6 @@ export class DishesService {
     }
   }
 
-  /** Retourne les plats d'un point de vente donné. */
   async findByPos(posId: string): Promise<Dish[]> {
     try {
       return await this.repo.find({
@@ -53,7 +48,6 @@ export class DishesService {
     }
   }
 
-  /** Retourne un plat par son UUID. */
   async findOne(id: string): Promise<Dish> {
     try {
       const dish = await this.repo.findOne({
@@ -69,12 +63,13 @@ export class DishesService {
     }
   }
 
-  /** Crée un nouveau plat après vérification de l'unicité du slug dans le POS. */
-  async create(dto: CreateDishDto, userId: string): Promise<Dish> {
+  async create(dto: CreateDishDto, caller: User): Promise<Dish> {
     try {
       await this.checkSlugUniqueInPos(dto.posId, dto.slug);
-      const dish = this.repo.create({ ...dto, createdById: userId });
-      return await this.repo.save(dish);
+      const dish = this.repo.create({ ...dto, createdById: caller.id });
+      const saved = await this.repo.save(dish);
+      await this.audit(caller, 'dish.create', saved.id, null, { name: saved.name, posId: saved.posId, slug: saved.slug });
+      return saved;
     } catch (error) {
       if (error instanceof ConflictException) throw error;
       this.logger.error('Erreur lors de la création du plat', error);
@@ -82,18 +77,24 @@ export class DishesService {
     }
   }
 
-  /** Met à jour un plat. Vérifie l'unicité du slug si modifié. */
-  async update(id: string, dto: UpdateDishDto, userId: string): Promise<Dish> {
+  async update(id: string, dto: UpdateDishDto, caller: User): Promise<Dish> {
     try {
       const dish = await this.findOne(id);
+      const before: Record<string, unknown> = {};
+      const after: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(dto)) {
+        if (v !== undefined && (dish as any)[k] !== v) { before[k] = (dish as any)[k]; after[k] = v; }
+      }
 
       if (dto.slug && dto.slug !== dish.slug) {
         await this.checkSlugUniqueInPos(dish.posId, dto.slug, id);
       }
 
       Object.assign(dish, dto);
-      dish.updatedById = userId;
-      return await this.repo.save(dish);
+      dish.updatedById = caller.id;
+      const saved = await this.repo.save(dish);
+      if (Object.keys(after).length) await this.audit(caller, 'dish.update', id, before, after);
+      return saved;
     } catch (error) {
       if (error instanceof NotFoundException || error instanceof ConflictException) throw error;
       this.logger.error(`Erreur lors de la modification du plat ${id}`, error);
@@ -101,11 +102,11 @@ export class DishesService {
     }
   }
 
-  /** Soft-delete un plat (renseigne deletedAt). */
-  async remove(id: string): Promise<{ message: string }> {
+  async remove(id: string, caller: User): Promise<{ message: string }> {
     try {
       const dish = await this.findOne(id);
       await this.repo.softRemove(dish);
+      await this.audit(caller, 'dish.delete', id, null, { name: dish.name, posId: dish.posId });
       return { message: 'Plat supprimé avec succès.' };
     } catch (error) {
       if (error instanceof NotFoundException) throw error;
@@ -114,11 +115,22 @@ export class DishesService {
     }
   }
 
-  /** Vérifie que le slug est unique pour ce point de vente. */
   private async checkSlugUniqueInPos(posId: string, slug: string, excludeId?: string): Promise<void> {
     const where: Record<string, unknown> = { posId, slug };
     if (excludeId) where.id = Not(excludeId);
     const existing = await this.repo.findOne({ where, select: { id: true } });
     if (existing) throw new ConflictException('Un plat avec ce slug existe déjà pour ce point de vente.');
+  }
+
+  private async audit(actor: User, action: string, entityId: string, before: unknown, after: unknown): Promise<void> {
+    try {
+      await this.auditRepo.save(this.auditRepo.create({
+        actorId: actor.id, actorRole: actor.role, action, entityType: 'Dish', entityId,
+        before: before as Record<string, unknown> | null,
+        after: after as Record<string, unknown> | null,
+      }));
+    } catch (e) {
+      this.logger.warn('Audit log failed', e);
+    }
   }
 }

@@ -33,6 +33,14 @@ export function SheetInfo({ pos, sheet, onChange }: { pos: ManagedPos; sheet: Po
   const [loc, setLoc] = useState(sheet.location);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const set = (patch: Partial<typeof v>) => setV((x) => ({ ...x, ...patch }));
+  const prevVersion = useRef(sheet.info.version);
+  useEffect(() => {
+    if (sheet.info.version !== prevVersion.current) {
+      prevVersion.current = sheet.info.version;
+      setV({ ...sheet.info, whatsappPhone: local(sheet.info.whatsappPhone), callPhone: local(sheet.info.callPhone) });
+      setLoc(sheet.location);
+    }
+  }, [sheet]);
 
   const geo = useApi(() => getGeography(), []);
   const [geoCountryId, setGeoCountryId] = useState('');
