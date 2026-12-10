@@ -113,18 +113,18 @@ export function resolveReport(id: string, status: 'RESOLVED' | 'REJECTED', resol
 }
 
 /* ------------------------------------------------------------------ */
-/*  AUDIT — encore sur données fictives                                */
+/*  AUDIT — branchés sur l'API NestJS /audit-logs                      */
 /* ------------------------------------------------------------------ */
 
-export function listAudit(): Promise<{ id: string; at: string; who: string; role: string; action: string; detail: string; object: string }[]> {
-  return simulate(() => {
-    requireTeam('audit.read');
-    return db.auditLogs.slice(0, 200).map((a) => ({
-      id: a.id, at: a.createdAt, action: a.action, object: a.entityType,
-      who: a.actorId ? db.users.find((u) => u.id === a.actorId)?.fullName ?? 'Équipe' : 'FedaPay', role: a.actorRole ?? 'Automatique',
-      detail: a.after ? Object.entries(a.after as Record<string, unknown>).map(([k, v]) => `${k} : ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`).join(' · ').slice(0, 160) : '',
-    }));
-  });
+export interface AuditRow { id: string; at: string; who: string; role: string; action: string; detail: string; object: string }
+
+interface AuditApiRow { id: string; at: string; who: string; role: string; action: string; entityType: string; entityId: string; detail: string }
+
+export async function listAudit(): Promise<AuditRow[]> {
+  const rows = await api<AuditApiRow[]>('/audit-logs', { query: { _t: Date.now() } });
+  return rows.map((r) => ({
+    id: r.id, at: r.at, who: r.who, role: r.role, action: r.action, detail: r.detail, object: r.entityType,
+  }));
 }
 
 /* ------------------------------------------------------------------ */

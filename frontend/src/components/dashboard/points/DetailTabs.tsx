@@ -45,11 +45,15 @@ export function AdsTab({ posId }: { posId: string }) {
 
 export function HistoryTab({ posId }: { posId: string }) {
   const h = useApi(() => getPosHistory(posId), [posId]);
+  if (!h.data) return <LoadingList count={3} className="h-12" />;
   return (
-    <Panel title="Historique" sub="Journal d’audit de ce point et de ses plats (lecture seule).">
-      {!h.data?.length ? <p className="m-0 text-sm text-ardoise">Aucune modification enregistrée.</p> : (
+    <Panel title="Historique" sub={"Journal d'audit de ce point et de ses plats (lecture seule)."}>
+      {!h.data.length ? <p className="m-0 text-sm text-ardoise">Aucune modification enregistrée.</p> : (
         <ul className="m-0 flex list-none flex-col divide-y divide-trait p-0">{h.data.map((e) => (
-          <li key={e.id} className="flex justify-between gap-3 py-2.5 text-sm"><span><b>{e.who}</b> · {e.action}</span><span className="text-ardoise">{new Date(e.at).toLocaleString('fr-FR')}</span></li>))}</ul>
+          <li key={e.id} className="flex flex-col gap-1 py-2.5 text-sm">
+            <div className="flex justify-between gap-3"><span><b>{e.who}</b> · <code className="text-xs">{e.action}</code></span><span className="shrink-0 text-xs text-ardoise">{new Date(e.at).toLocaleString('fr-FR')}</span></div>
+            {e.detail && <p className="m-0 line-clamp-2 text-xs text-ardoise">{e.detail}</p>}
+          </li>))}</ul>
       )}
     </Panel>
   );

@@ -15,18 +15,18 @@ import { POS_TYPE_LABEL } from '@/shared/enums';
 import { FiltersBar } from '../filters/FiltersBar';
 
 export const STATUS_PILL: Record<string, ['ok' | 'warn' | 'bad' | 'neutral', string]> = {
-  PUBLISHED: ['ok', 'Publié'], PENDING: ['warn', 'En attente'], SUSPENDED: ['bad', 'Suspendu'], ARCHIVED: ['neutral', 'Archivé'],
+  PUBLISHED: ['ok', 'Publié'], PENDING: ['warn', 'En attente'], SUSPENDED: ['bad', 'Suspendu'], ARCHIVED: ['neutral', 'Archivé'], DELETED: ['bad', 'Supprimé'],
 };
 const pct = (r: number | null) => (r == null ? '—' : `${Math.round(r * 100)} %`);
-const checked = (d: number | null) => (d == null ? 'jamais' : d === 0 ? 'aujourd’hui' : `il y a ${d} j`);
+const checked = (d: number) => (d === 0 ? "aujourd’hui" : `il y a ${d} j`);
 
 const COLUMNS: Column<AdminPosRow>[] = [
   { key: 'name', label: 'Point de vente', render: (r) => <><b>{r.name}</b><span className="block text-xs text-ardoise">{r.vendorName}</span></> },
   { key: 'type', label: 'Type', render: (r) => POS_TYPE_LABEL[r.type] },
   { key: 'zone', label: 'Zone', render: (r) => `${r.zoneName} · ${r.zoneCategory}` },
-  { key: 'status', label: 'Statut', render: (r) => <Pill tone={STATUS_PILL[r.status][0]}>{STATUS_PILL[r.status][1]}</Pill> },
+  { key: 'status', label: 'Statut', render: (r) => { const s = r.deletedAt ? 'DELETED' : r.status; return <Pill tone={STATUS_PILL[s]?.[0] ?? 'neutral'}>{STATUS_PILL[s]?.[1] ?? s}</Pill>; } },
   { key: 'today', label: 'Aujourd’hui', render: (r) => openStatusLabel(r.openStatus).short },
-  { key: 'prices', label: 'Prix vérifiés', render: (r) => <span className={(r.pricesStaleDays ?? 99) >= 7 ? 'font-semibold text-attention' : ''}>{checked(r.pricesStaleDays)}</span> },
+  { key: 'prices', label: 'Prix vérifiés', render: (r) => <span className={r.pricesStaleDays >= 7 ? 'font-semibold text-attention' : ''}>{checked(r.pricesStaleDays)}</span> },
   { key: 'resp', label: 'Réponse', render: (r) => <span className={r.responseRate != null && r.responseRate < 0.5 ? 'font-semibold text-erreur' : ''}>{pct(r.responseRate)}</span> },
   { key: 'c7', label: 'Contacts 7 j', render: (r) => r.contacts7d },
 ];
@@ -46,15 +46,16 @@ export function PointsList({ initialRows, geo, f }: { initialRows: AdminPosRow[]
         actions={<button type="button" className={btn.secondary}>Exporter CSV</button>} />
       <FiltersBar geo={geo} dateHint="Dates : points de vente publiés entre ces deux jours." />
       <FilterChips value={filter} onChange={setFilter} options={[
-        ['all', `Tous (${all.data?.length ?? '…'})`], ['pending', `En attente (${n((r) => r.status === 'PENDING')})`],
-        ['prices', `Prix à revérifier (${n((r) => (r.pricesStaleDays ?? 99) >= 7)})`], ['lowResponse', `Réponse basse (${n((r) => r.responseRate != null && r.responseRate < 0.5)})`],
-        ['suspended', `Suspendus (${n((r) => r.status === 'SUSPENDED')})`], ['potential', 'Fort potentiel'], ['inactive', 'Inactifs']]} />
+        ['all', `Tous (${all.data?.length ?? '…'})`], ['pending', `En attente (${n((r) => r.status === 'PENDING' && !r.deletedAt)})`],
+        ['prices', `Prix à revérifier (${n((r) => r.pricesStaleDays >= 7 && !r.deletedAt)})`], ['lowResponse', `Réponse basse (${n((r) => r.responseRate != null && r.responseRate < 0.5 && !r.deletedAt)})`],
+        ['suspended', `Suspendus (${n((r) => r.status === 'SUSPENDED' && !r.deletedAt)})`], ['archived', `Archivés (${n((r) => r.status === 'ARCHIVED' && !r.deletedAt)})`],
+        ['deleted', `Supprimés (${n((r) => !!r.deletedAt)})`], ['potential', 'Fort potentiel'], ['inactive', 'Inactifs']]} />
       {list.error ? <ErrorState message={list.error} onRetry={list.reload} /> : list.loading || !list.data ? <LoadingList count={4} className="h-14" /> : (
         <>
           <div className="hidden lg:block"><DataTable paged={false} columns={COLUMNS} rows={items} onRow={(r) => router.push(`/dashboard/points/${r.id}`)} empty="Aucun point de vente pour ce filtre." /></div>
           <div className="flex flex-col gap-2.5 lg:hidden">{items.map((r) => (
             <Link key={r.id} href={`/dashboard/points/${r.id}`} className="flex flex-col gap-1.5 rounded-2xl border border-trait bg-surface p-3.5 text-charbon no-underline">
-              <div className="flex items-start justify-between gap-2"><b>{r.name}</b><Pill tone={STATUS_PILL[r.status][0]}>{STATUS_PILL[r.status][1]}</Pill></div>
+              <div className="flex items-start justify-between gap-2"><b>{r.name}</b><Pill tone={STATUS_PILL[r.deletedAt ? 'DELETED' : r.status]?.[0] ?? 'neutral'}>{STATUS_PILL[r.deletedAt ? 'DELETED' : r.status]?.[1] ?? r.status}</Pill></div>
               <div className="text-xs text-ardoise">{POS_TYPE_LABEL[r.type]} · {r.zoneName} · {openStatusLabel(r.openStatus).short}</div>
               <div className="flex flex-wrap gap-3 text-xs"><span>Contacts 7 j : <b>{r.contacts7d}</b></span><span>Réponse : <b>{pct(r.responseRate)}</b></span><span>Prix : {checked(r.pricesStaleDays)}</span></div>
             </Link>))}{!list.data.length && <p className="text-sm text-ardoise">Aucun point de vente pour ce filtre.</p>}</div>

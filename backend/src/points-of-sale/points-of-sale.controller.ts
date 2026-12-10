@@ -34,11 +34,11 @@ import { Role, User } from '@/entities/user.entity';
 export class PointsOfSaleController {
   constructor(private readonly posService: PointsOfSaleService) {}
 
-  /** Liste tous les points de vente actifs. ?q= filtre par nom. */
+  /** Liste les points de vente. ?q= filtre par nom. ?includeDeleted=1 inclut les supprimés. */
   @Get()
   @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.SUPER_ADMIN)
-  findAll(@Query('q') q?: string) {
-    return this.posService.findAll(q);
+  findAll(@Query('q') q?: string, @Query('includeDeleted') includeDeleted?: string) {
+    return this.posService.findAll(q, includeDeleted === '1');
   }
 
   /** Récupère les POS d'un vendeur donné. */
@@ -59,7 +59,7 @@ export class PointsOfSaleController {
   @Post()
   @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.VENDOR, Role.SUPER_ADMIN)
   create(@Body() dto: CreatePointOfSaleDto, @CurrentUser() user: User) {
-    return this.posService.create(dto, user.id);
+    return this.posService.create(dto, user);
   }
 
   /** Modifie un point de vente existant. */
@@ -70,20 +70,20 @@ export class PointsOfSaleController {
     @Body() dto: UpdatePointOfSaleDto,
     @CurrentUser() user: User,
   ) {
-    return this.posService.update(id, dto, user.id);
+    return this.posService.update(id, dto, user);
   }
 
   /** Soft-delete un point de vente — SUPER_ADMIN uniquement. */
   @Delete(':id')
   @Roles(Role.SUPER_ADMIN)
-  remove(@Param('id') id: string) {
-    return this.posService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: User) {
+    return this.posService.remove(id, user);
   }
 
   /** Restaure un point de vente supprimé — SUPER_ADMIN uniquement. */
   @Patch(':id/restore')
   @Roles(Role.SUPER_ADMIN)
-  restore(@Param('id') id: string) {
-    return this.posService.restore(id);
+  restore(@Param('id') id: string, @CurrentUser() user: User) {
+    return this.posService.restore(id, user);
   }
 }

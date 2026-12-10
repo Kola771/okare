@@ -57,7 +57,7 @@ export class DishesController {
   @Post()
   @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.VENDOR, Role.SUPER_ADMIN)
   create(@Body() dto: CreateDishDto, @CurrentUser() user: User) {
-    return this.dishesService.create(dto, user.id);
+    return this.dishesService.create(dto, user);
   }
 
   /** Modifie un plat existant. */
@@ -68,13 +68,13 @@ export class DishesController {
     @Body() dto: UpdateDishDto,
     @CurrentUser() user: User,
   ) {
-    return this.dishesService.update(id, dto, user.id);
+    return this.dishesService.update(id, dto, user);
   }
 
-  /** Supprime un plat (suppression physique). */
+  /** Supprime un plat (soft delete). */
   @Delete(':id')
   @Roles(Role.ADMIN, Role.SUPER_ADMIN)
-  remove(@Param('id') id: string) {
-    return this.dishesService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: User) {
+    return this.dishesService.remove(id, user);
   }
 }
