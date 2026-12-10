@@ -26,9 +26,10 @@ export function StepWho({ d, set, errors }: StepProps) {
     <div className="grid gap-4 sm:grid-cols-2">
       <TextField label="Nom affiché du point de vente" value={d.name} onChange={(e) => set({ name: e.target.value })} error={errors.name} placeholder="Ex. Chez Maman · Ganhi" />
       <TextField label="Nom du responsable" value={d.contactName} onChange={(e) => set({ contactName: e.target.value })} />
-      <PhoneField label="Téléphone du responsable" value={d.contactPhone} onChange={(e) => set({ contactPhone: e.target.value })} error={errors.contactPhone} />
       <PhoneField label="WhatsApp des commandes" value={d.whatsappPhone} onChange={(e) => set({ whatsappPhone: e.target.value })} error={errors.whatsappPhone}
         hint="Les clients t'écrivent sur ce numéro, avec le plat déjà cité." />
+      <PhoneField label="Numéro d'appel (facultatif)" value={d.callPhone ?? ''} onChange={(e) => set({ callPhone: e.target.value })} error={errors.callPhone}
+        hint="Si différent du WhatsApp." />
     </div>
   );
 }
