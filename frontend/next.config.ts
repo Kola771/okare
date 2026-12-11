@@ -9,6 +9,7 @@ const [hostname, port] = apiHost.split(':');
 
 const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || '.next',
+  devIndicators: { buildActivity: false },
   poweredByHeader: false,
   images: {
     remotePatterns: [{ protocol: 'http', hostname, port: port || undefined, pathname: '/uploads/**' }],

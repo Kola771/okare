@@ -2,13 +2,14 @@ import { Controller, Get, Param, Query } from '@nestjs/common';
 import { CatalogService } from './catalog.service';
 import { FeedQueryDto } from './dto/feed-query.dto';
 import { ViewerQueryDto } from './dto/viewer-query.dto';
-import type { FeedPage, PosPage } from './catalog.types';
+import type { DishPage, FeedPage, PosPage } from './catalog.types';
 
 /**
  * Catalogue public (client et visiteur, sans connexion) — /api/v1/catalog
  *
  * GET /feed        → fil de l'accueil client : FeedPage { items, total, nextCursor }
  * GET /pos/:slug   → fiche d'un point de vente : PosPage { pos, menu, recentReviews }
+ * GET /pos/:slug/dish/:dishSlug → fiche d'un plat : DishPage { dish, pos, others, pricesCheckedAt, rating }
  *
  * Pas de cache HTTP : les réponses dépendent de l'heure (ouvert / fermé, plats du jour, moment du repas).
  */
@@ -34,5 +35,19 @@ export class CatalogController {
   @Get('pos/:slug')
   getPos(@Param('slug') slug: string, @Query() viewer: ViewerQueryDto): Promise<PosPage> {
     return this.catalogService.getPos(slug, viewer);
+  }
+
+  /**
+   * Fiche publique d'un plat : le plat, un résumé du point, les autres plats du point et la note du plat.
+   * 404 si le point n'est pas publié, ou si le plat n'est pas publié ou a été supprimé.
+   * Ex. : GET /catalog/pos/chez-tantie-awa/dish/riz-sauce-arachide?lat=6.36&lng=2.42
+   */
+  @Get('pos/:slug/dish/:dishSlug')
+  getDish(
+    @Param('slug') slug: string,
+    @Param('dishSlug') dishSlug: string,
+    @Query() viewer: ViewerQueryDto,
+  ): Promise<DishPage> {
+    return this.catalogService.getDish(slug, dishSlug, viewer);
   }
 }

@@ -118,8 +118,17 @@ export function getPos(slug: string, viewer?: { lat: number; lng: number } | nul
   });
 }
 
-/** Page du plat (écran 22, D8) : jamais d'adresse ni de coordonnées. */
+/**
+ * Fiche d'un plat (écran 22, D8) : jamais d'adresse ni de coordonnées.
+ * GET /catalog/pos/:slug/dish/:dishSlug?lat=&lng= (1.3) ; 404 → ApiError NOT_FOUND (la page affiche notFound()).
+ */
 export function getDish(slug: string, dishSlug: string, viewer?: { lat: number; lng: number } | null): Promise<DishPage> {
+  if (backendEnabled()) {
+    return apiGet<DishPage>(
+      `/catalog/pos/${encodeURIComponent(slug)}/dish/${encodeURIComponent(dishSlug)}`,
+      { lat: viewer?.lat, lng: viewer?.lng },
+    );
+  }
   return simulate(() => {
     const pos = findPosBySlug(slug);
     const dish = pos && visibleDishes(pos.id).find((d) => d.slug === dishSlug);

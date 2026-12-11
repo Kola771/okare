@@ -89,6 +89,18 @@ export interface PosPage {
   recentReviews: ReviewView[];
 }
 
+/** Fiche publique d'un plat (GET /catalog/pos/:slug/dish/:dishSlug) — même forme que `DishPage` du frontend. */
+export interface DishPage {
+  dish: DishCard & { photos: string[] };
+  pos: Pick<PosSummary, 'id' | 'slug' | 'name' | 'type' | 'distanceM' | 'openStatus' | 'servesOnSite' | 'servesTakeaway'
+    | 'delivers' | 'acceptsCash' | 'acceptsMomo' | 'hasPublicPlace'>;
+  /** Autres plats visibles du même point, plats du jour d'abord, épuisés à la fin. */
+  others: DishCard[];
+  pricesCheckedAt: string | null;
+  /** Note du plat (avis publiés sur ce plat) ; null sous le seuil d'affichage. */
+  rating: Rating;
+}
+
 export interface FeedPage {
   items: FeedItem[];
   nextCursor: string | null;

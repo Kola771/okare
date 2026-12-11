@@ -109,7 +109,7 @@ Pattern : chaque contrôleur passe `User` (et non `user.id`) au service. Le serv
 **Backend** :
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getPos(slug)` | `GET /api/v1/catalog/pos/:slug?lat=&lng=` | ❌ | **Créer** dans `CatalogController`. Retourne `PosPage` : infos POS (sans adresse exacte si Particulier), menu visible (plats PUBLISHED + plats du jour marqués), 3 derniers avis PUBLISHED, note moyenne, photo de couverture. |
+| `getPos(slug)` | `GET /api/v1/catalog/pos/:slug?lat=&lng=` | ✅ | Fait : `CatalogController.getPos`. Retourne `PosPage` : infos POS (sans adresse exacte si Particulier), menu visible (plats PUBLISHED + plats du jour marqués), 3 derniers avis PUBLISHED, note moyenne, photo de couverture. |
 
 **Adaptations** :
 - Le slug est l'identifiant public (pas l'UUID). L'endpoint doit chercher par `slug`, pas par `id`.
@@ -126,7 +126,14 @@ Pattern : chaque contrôleur passe `User` (et non `user.id`) au service. Le serv
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getDish(slug, dishSlug)` | `GET /api/v1/catalog/pos/:slug/dish/:dishSlug?lat=&lng=` | ❌ | **Créer** dans `CatalogController`. Retourne le plat + résumé POS + autres plats du même POS + note + photos. |
+| `getDish(slug, dishSlug)` | `GET /api/v1/catalog/pos/:slug/dish/:dishSlug?lat=&lng=` | ✅ | Fait : `CatalogController.getDish`. Retourne `DishPage` : le plat + résumé POS + autres plats du même POS + note du plat + photos. |
+
+**Adaptations** :
+- 404 si le point n'est pas `PUBLISHED`, ou si le plat n'est pas `PUBLISHED` / est supprimé (« Ce plat n'est plus au menu. »).
+- Chargement commun avec 1.2 (`loadPosView`) : même statut d'ouverture, même distance, même tri des plats (plats du jour d'abord, épuisés à la fin) pour `others`.
+- `rating` = note **du plat** (avis publiés avec ce `dishId`, 5 avis minimum), pas celle du point.
+- `photos` = `[imageUrl]` (variante `card`) pour l'instant, comme le mock. ⚠️ L'upload enregistre `original/large/medium/thumb` (des clés, pas des URL) : à corriger à part, ça touche aussi le fil et la fiche POS.
+- Frontend : `getDish` appelle l'API quand `OKARE_API_URL` est défini, sinon les mocks.
 
 ---
 
@@ -653,8 +660,8 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 | # | Endpoint | Type |
 |---|----------|------|
 | 7 | `GET /catalog/feed` | ✅ fait |
-| 8 | `GET /catalog/pos/:slug` | ❌ créer |
-| 9 | `GET /catalog/pos/:slug/dish/:dishSlug` | ❌ créer |
+| 8 | `GET /catalog/pos/:slug` | ✅ fait |
+| 9 | `GET /catalog/pos/:slug/dish/:dishSlug` | ✅ fait |
 | 10 | `GET /catalog/map` | ❌ créer |
 | 11 | `GET /catalog/search` | ❌ créer |
 | 12 | `GET /catalog/qr/:code` | ❌ créer |
@@ -730,9 +737,9 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 | Catégorie | ❌ Créer | 🔧 Adapter | ✅ OK |
 |---|---|---|---|
 | Auth (P0) | 1 | 5 | — |
-| Catalog public (P1) | 8 | 2 | — |
+| Catalog public (P1) | 5 | 1 | 4 |
 | Vendeur (P2) | 13 | — | — |
 | Client enrichi (P3) | 3 | — | — |
 | Dashboard admin (P4) | 12 | 2 | — |
 | CRUDs existants | — | 8 | 8 |
-| **Total** | **37** | **17** | **8** |
+| **Total** | **34** | **16** | **12** |

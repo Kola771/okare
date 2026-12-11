@@ -26,7 +26,7 @@ import { WaitlistEntry, WaitlistStatus } from '@/entities/waitlist-entry.entity'
 import { Zone } from '@/entities/zone.entity';
 import { FeedQueryDto } from './dto/feed-query.dto';
 import { ViewerQueryDto } from './dto/viewer-query.dto';
-import type { DishCard, FeedItem, FeedPage, GeoPoint, PosPage, PosSummary, Rating, ReviewView } from './catalog.types';
+import type { DishCard, DishPage, FeedItem, FeedPage, GeoPoint, PosPage, PosSummary, Rating, ReviewView } from './catalog.types';
 import { BUSINESS_RULES, type OpeningHours, type TimeRange } from './rules/business-rules';
 import { getOpenStatus, isOpenNow } from './rules/open-status';
 import { addDays, businessDate } from './rules/time';
@@ -160,8 +160,20 @@ interface FeedContext {
   subscriptionsEnabled: boolean;
 }
 
+/** Vue commune aux fiches point de vente et plat. */
+interface PosView {
+  summary: PosSummary;
+  /** Position affichée : exacte, ou décalée (Particulier sans lieu public). */
+  point: GeoPoint;
+  /** Plats visibles : plats du jour d'abord, épuisés à la fin. */
+  menu: DishCard[];
+}
+
+const pricesCheckedAtOf = (pos: PointOfSale): string | null =>
+  pos.pricesCheckedAt ? new Date(pos.pricesCheckedAt).toISOString() : null;
+
 /**
- * Catalogue public — moteur de l'accueil client (OKARE_SPEC.md 8.1, 8.2) et fiche point de vente (1.2).
+ * Catalogue public — moteur de l'accueil client (OKARE_SPEC.md 8.1, 8.2), fiche point de vente (1.2) et fiche plat (1.3).
  *
  * Une entrée du fil = un plat avec son point de vente ; un point apparaît au plus une fois
  * (son plat du jour, sinon son plat le moins cher qui correspond aux filtres).
@@ -264,51 +276,30 @@ export class CatalogService {
    * - note et 3 derniers avis seulement à partir de 5 avis publiés.
    */
   async getPos(slug: string, viewerQuery: ViewerQueryDto = {}, now = new Date()): Promise<PosPage> {
-    const pos = await this.ds.getRepository(PointOfSale)
-      .findOne({ where: { slug, status: PosStatus.PUBLISHED } })
-      .catch((error: unknown) => {
-        this.logger.error(`Erreur lors de la recherche du point « ${slug} »`, error);
-        throw new InternalServerErrorException('Impossible de charger ce point de vente. Réessaie dans un instant.');
-      });
-    if (!pos) {
-      throw new NotFoundException({ code: 'NOT_FOUND', message: "Ce point de vente n'existe pas ou n'est plus en ligne." });
-    }
+    const pos = await this.findPublishedPos(slug, "Ce point de vente n'existe pas ou n'est plus en ligne.");
 
     try {
-      const zone = await this.ds.getRepository(Zone).findOneOrFail({ where: { id: pos.zoneId } });
-      const today = businessDate(now);
-      const [ctx, rating, coverUrl] = await Promise.all([
-        this.loadContext([pos], zone, now, today),
+      const [view, rating, coverUrl] = await Promise.all([
+        this.loadPosView(pos, viewerQuery, now),
         this.ratingOf(pos.id),
         this.coverUrlOf(pos.coverMediaId),
       ]);
 
-      const viewer: GeoPoint | null = viewerQuery.lat != null && viewerQuery.lng != null
-        ? { lat: viewerQuery.lat, lng: viewerQuery.lng }
-        : zoneCenter(zone.boundaryGeoJson);
-      const point = publicPointOf(pos);
-      const summary = this.posSummary(pos, ctx, viewer ? distanceM(viewer, point) : null);
-
-      const menu = (ctx.dishesByPos.get(pos.id) ?? [])
-        .map((d) => this.dishCard(d, ctx))
-        // tri stable : l'ordre du vendeur (sortOrder) est gardé à l'intérieur de chaque groupe
-        .sort((a, b) => Number(b.isSpecial) - Number(a.isSpecial) || Number(a.isSoldOut) - Number(b.isSoldOut));
-
       return {
         pos: {
-          ...summary,
+          ...view.summary,
           description: pos.description,
           landmark: pos.hasPublicPlace ? pos.landmark : null,
-          point,
+          point: view.point,
           isApproximate: !pos.hasPublicPlace,
           openingHours: (pos.openingHours ?? {}) as OpeningHours,
-          pricesCheckedAt: pos.pricesCheckedAt ? new Date(pos.pricesCheckedAt).toISOString() : null,
+          pricesCheckedAt: pricesCheckedAtOf(pos),
           identityChecked: !!pos.identityCheckedAt,
           rating,
           qrCode: pos.qrCode,
           coverUrl,
         },
-        menu,
+        menu: view.menu,
         recentReviews: rating ? await this.recentReviews(pos.id, 3) : [],
       };
     } catch (error) {
@@ -317,13 +308,85 @@ export class CatalogService {
     }
   }
 
-  /** Note moyenne des avis publiés ; null en dessous du seuil d'affichage (5 avis). */
-  private async ratingOf(posId: string): Promise<Rating> {
-    const row = await this.ds.getRepository(Review).createQueryBuilder('r')
+  /**
+   * GET /catalog/pos/:slug/dish/:dishSlug — fiche publique d'un plat (1.3).
+   * Le plat doit être publié, non supprimé, et son point publié ; sinon 404.
+   */
+  async getDish(slug: string, dishSlug: string, viewerQuery: ViewerQueryDto = {}, now = new Date()): Promise<DishPage> {
+    const NOT_ON_MENU = "Ce plat n'est plus au menu.";
+    const pos = await this.findPublishedPos(slug, NOT_ON_MENU);
+
+    let view: PosView;
+    let dish: DishCard | undefined;
+    let rating: Rating;
+    try {
+      view = await this.loadPosView(pos, viewerQuery, now);
+      dish = view.menu.find((d) => d.slug === dishSlug);
+      rating = dish ? await this.ratingOf(pos.id, dish.id) : null;
+    } catch (error) {
+      this.logger.error(`Erreur lors de la construction de la fiche du plat « ${slug}/${dishSlug} »`, error);
+      throw new InternalServerErrorException('Impossible de charger ce plat. Réessaie dans un instant.');
+    }
+    if (!dish) throw new NotFoundException({ code: 'NOT_FOUND', message: NOT_ON_MENU });
+    const dishId = dish.id;
+
+    const s = view.summary;
+    return {
+      dish: { ...dish, photos: dish.imageUrl ? [dish.imageUrl] : [] },
+      pos: {
+        id: s.id, slug: s.slug, name: s.name, type: s.type, distanceM: s.distanceM, openStatus: s.openStatus,
+        servesOnSite: s.servesOnSite, servesTakeaway: s.servesTakeaway, delivers: s.delivers,
+        acceptsCash: s.acceptsCash, acceptsMomo: s.acceptsMomo, hasPublicPlace: s.hasPublicPlace,
+      },
+      others: view.menu.filter((d) => d.id !== dishId),
+      pricesCheckedAt: pricesCheckedAtOf(pos),
+      rating,
+    };
+  }
+
+  /** Point publié cherché par son slug ; 404 avec `notFoundMessage` sinon. */
+  private async findPublishedPos(slug: string, notFoundMessage: string): Promise<PointOfSale> {
+    const pos = await this.ds.getRepository(PointOfSale)
+      .findOne({ where: { slug, status: PosStatus.PUBLISHED } })
+      .catch((error: unknown) => {
+        this.logger.error(`Erreur lors de la recherche du point « ${slug} »`, error);
+        throw new InternalServerErrorException('Impossible de charger ce point de vente. Réessaie dans un instant.');
+      });
+    if (!pos) throw new NotFoundException({ code: 'NOT_FOUND', message: notFoundMessage });
+    return pos;
+  }
+
+  /**
+   * Partie commune des fiches point de vente et plat : résumé du point (statut d'ouverture, distance),
+   * position affichée et menu visible trié.
+   */
+  private async loadPosView(pos: PointOfSale, viewerQuery: ViewerQueryDto, now: Date): Promise<PosView> {
+    const zone = await this.ds.getRepository(Zone).findOneOrFail({ where: { id: pos.zoneId } });
+    const ctx = await this.loadContext([pos], zone, now, businessDate(now));
+
+    const viewer: GeoPoint | null = viewerQuery.lat != null && viewerQuery.lng != null
+      ? { lat: viewerQuery.lat, lng: viewerQuery.lng }
+      : zoneCenter(zone.boundaryGeoJson);
+    const point = publicPointOf(pos);
+    const summary = this.posSummary(pos, ctx, viewer ? distanceM(viewer, point) : null);
+
+    const menu = (ctx.dishesByPos.get(pos.id) ?? [])
+      .map((d) => this.dishCard(d, ctx))
+      // tri stable : l'ordre du vendeur (sortOrder) est gardé à l'intérieur de chaque groupe
+      .sort((a, b) => Number(b.isSpecial) - Number(a.isSpecial) || Number(a.isSoldOut) - Number(b.isSoldOut));
+
+    return { summary, point, menu };
+  }
+
+  /** Note moyenne des avis publiés (du point, ou d'un seul plat) ; null en dessous du seuil d'affichage (5 avis). */
+  private async ratingOf(posId: string, dishId?: string): Promise<Rating> {
+    const qb = this.ds.getRepository(Review).createQueryBuilder('r')
       .select('COUNT(*)', 'count')
       .addSelect('AVG(r.rating)', 'avg')
       .where('r.posId = :posId', { posId })
-      .andWhere('r.status = :published', { published: ReviewStatus.PUBLISHED })
+      .andWhere('r.status = :published', { published: ReviewStatus.PUBLISHED });
+    if (dishId) qb.andWhere('r.dishId = :dishId', { dishId });
+    const row = await qb
       .getRawOne<{ count: string | number; avg: string | number | null }>();
     const count = Number(row?.count ?? 0);
     if (count < BUSINESS_RULES.reviews.minToDisplay) return null;
