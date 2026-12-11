@@ -16,7 +16,8 @@
     "migration:generate": "npm run typeorm -- migration:generate -d src/datasource.ts",
     "migration:drop": "npm run typeorm -- schema:drop -d src/datasource.ts",
     "seed": "tsx src/seed.ts",
-    "purge:pos": "tsx src/maintenance/purge-deleted-pos.ts"
+    "purge:pos": "ts-node -r tsconfig-paths/register --transpile-only src/maintenance/purge-deleted-pos.ts",
+    "purge:users": "ts-node -r tsconfig-paths/register --transpile-only src/maintenance/purge-users.ts"
   },
   "dependencies": {
     "@keyv/redis": "^4.6.0",
