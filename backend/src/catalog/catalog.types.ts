@@ -101,6 +101,25 @@ export interface DishPage {
   rating: Rating;
 }
 
+/** Marqueur de la carte (GET /catalog/map) — même forme que `MapMarker` du frontend. */
+export interface MapMarker {
+  posId: string;
+  dishId: string;
+  slug: string;
+  dishSlug: string;
+  /** Position affichée : exacte, ou décalée (Particulier sans lieu public). */
+  lat: number;
+  lng: number;
+  price: number;
+  label: string;
+  posName: string;
+  distanceM: number | null;
+  visibilityClass: VisibilityClass;
+  openState: OpenStatus['state'];
+  isApproximate: boolean;
+  illustrationKey: string | null;
+}
+
 export interface FeedPage {
   items: FeedItem[];
   nextCursor: string | null;

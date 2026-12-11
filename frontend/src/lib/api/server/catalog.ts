@@ -66,8 +66,9 @@ export function getFeed(query: FeedQuery): Promise<FeedPage> {
 
 export const search = (query: FeedQuery & { q: string }) => simulate(() => paginate(query));
 
-/** Carte : même moteur et même ordre que la liste, limité à 200 points. */
+/** GET /catalog/map — carte (1.4) : même moteur et même ordre que la liste, limité à 200 points. */
 export function getMap(query: FeedQuery): Promise<MapMarker[]> {
+  if (backendEnabled()) return apiGet<MapMarker[]>('/catalog/map', { ...query });
   return simulate(() => computeFeed(query, mockNow()).slice(0, 200).map((it) => ({
     posId: it.pos.id, dishId: it.dish.id, slug: it.pos.slug, dishSlug: it.dish.slug,
     lat: it.point.lat, lng: it.point.lng, price: it.dish.priceXof, label: it.dish.name, posName: it.pos.name,

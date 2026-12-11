@@ -2,12 +2,13 @@ import { Controller, Get, Param, Query } from '@nestjs/common';
 import { CatalogService } from './catalog.service';
 import { FeedQueryDto } from './dto/feed-query.dto';
 import { ViewerQueryDto } from './dto/viewer-query.dto';
-import type { DishPage, FeedPage, PosPage } from './catalog.types';
+import type { DishPage, FeedPage, MapMarker, PosPage } from './catalog.types';
 
 /**
  * Catalogue public (client et visiteur, sans connexion) — /api/v1/catalog
  *
  * GET /feed        → fil de l'accueil client : FeedPage { items, total, nextCursor }
+ * GET /map        → marqueurs de la carte : MapMarker[] (200 au plus)
  * GET /pos/:slug   → fiche d'un point de vente : PosPage { pos, menu, recentReviews }
  * GET /pos/:slug/dish/:dishSlug → fiche d'un plat : DishPage { dish, pos, others, pricesCheckedAt, rating }
  *
@@ -24,6 +25,16 @@ export class CatalogController {
   @Get('feed')
   getFeed(@Query() query: FeedQueryDto): Promise<FeedPage> {
     return this.catalogService.getFeed(query);
+  }
+
+  /**
+   * Carte : mêmes filtres et même ordre que le fil, renvoyés en marqueurs (200 au plus, sans pagination :
+   * `limit` et `cursor` sont ignorés). `bbox` = "ouest,sud,est,nord" limite aux points visibles sur la carte.
+   * Ex. : GET /catalog/map?zoneId=…&bbox=2.38,6.34,2.46,6.39&openNow=true
+   */
+  @Get('map')
+  getMap(@Query() query: FeedQueryDto): Promise<MapMarker[]> {
+    return this.catalogService.getMap(query);
   }
 
   /**

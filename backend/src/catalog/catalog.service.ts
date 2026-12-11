@@ -26,13 +26,15 @@ import { WaitlistEntry, WaitlistStatus } from '@/entities/waitlist-entry.entity'
 import { Zone } from '@/entities/zone.entity';
 import { FeedQueryDto } from './dto/feed-query.dto';
 import { ViewerQueryDto } from './dto/viewer-query.dto';
-import type { DishCard, DishPage, FeedItem, FeedPage, GeoPoint, PosPage, PosSummary, Rating, ReviewView } from './catalog.types';
+import type { DishCard, DishPage, FeedItem, FeedPage, GeoPoint, MapMarker, PosPage, PosSummary, Rating, ReviewView } from './catalog.types';
 import { BUSINESS_RULES, type OpeningHours, type TimeRange } from './rules/business-rules';
 import { getOpenStatus, isOpenNow } from './rules/open-status';
 import { addDays, businessDate } from './rules/time';
 import { getVisibilityClass, isPromoted, tierOf, type PosAd, type VisibilityClass } from './rules/visibility';
 
 const PAGE = 12;
+/** La carte n'est pas paginée : au plus 200 marqueurs. */
+const MAP_LIMIT = 200;
 
 /** Colonnes 'date' : chaîne 'YYYY-MM-DD' en PostgreSQL, parfois Date en MySQL. */
 const day = (v: string | Date | null): string | null =>
@@ -202,6 +204,27 @@ export class CatalogService {
     const size = query.limit ?? PAGE;
     const items = all.slice(start, start + size);
     return { items, total: all.length, nextCursor: start + size < all.length ? String(start + size) : null };
+  }
+
+  /**
+   * GET /catalog/map — marqueurs de la carte (1.4) : même moteur et même ordre que le fil, limité à 200.
+   * La position est celle affichée (décalée pour un Particulier sans lieu public), jamais la vraie.
+   */
+  async getMap(query: FeedQueryDto, now = new Date()): Promise<MapMarker[]> {
+    let all: FeedItem[];
+    try {
+      all = await this.computeFeed(query, now);
+    } catch (error) {
+      if (error instanceof NotFoundException) throw error;
+      this.logger.error('Erreur lors du calcul de la carte', error);
+      throw new InternalServerErrorException('Impossible de charger la carte. Réessaie dans un instant.');
+    }
+    return all.slice(0, MAP_LIMIT).map((it) => ({
+      posId: it.pos.id, dishId: it.dish.id, slug: it.pos.slug, dishSlug: it.dish.slug,
+      lat: it.point.lat, lng: it.point.lng, price: it.dish.priceXof, label: it.dish.name, posName: it.pos.name,
+      distanceM: it.pos.distanceM, visibilityClass: it.visibilityClass, openState: it.pos.openStatus.state,
+      isApproximate: it.isApproximate, illustrationKey: it.dish.illustrationKey,
+    }));
   }
 
   /** Fil complet trié (partagé par la liste, la recherche et la carte). */

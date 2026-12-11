@@ -143,7 +143,13 @@ Pattern : chaque contrôleur passe `User` (et non `user.id`) au service. Le serv
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getMap(query)` | `GET /api/v1/catalog/map?zoneId=&lat=&lng=&bbox=&openNow=&budget=` | ❌ | **Créer** dans `CatalogController`. Même moteur que le feed, mais retourne des marqueurs (posId, lat, lng, prix, label, openState…). Limité à 200 résultats. |
+| `getMap(query)` | `GET /api/v1/catalog/map?zoneId=&lat=&lng=&bbox=&openNow=&budgetMin=&budgetMax=&moment=&categoryId=&type=&q=` | ✅ | Fait : `CatalogController.getMap`. Même moteur que le feed (`computeFeed`), retourne des `MapMarker[]` (posId, lat, lng, prix, label, openState…). Limité à 200 résultats. |
+
+**Adaptations** :
+- Mêmes paramètres et même validation que le feed (`FeedQueryDto`) ; `limit` et `cursor` sont ignorés (pas de pagination).
+- `bbox` = `"ouest,sud,est,nord"` : seuls les points visibles sur la carte sont renvoyés (pré-filtre SQL avec marge, puis filtre exact sur la position affichée).
+- La position du marqueur est la position **affichée** : décalée (~300 m) pour un Particulier sans lieu public, avec `isApproximate = true`.
+- Frontend : `getMap` appelle l'API quand `OKARE_API_URL` est défini, sinon les mocks. ⚠️ Même limite que l'accueil : tant que `getZones` lit les mocks, la `zoneId` envoyée n'existe pas en base → carte vide en mode backend.
 
 ---
 
@@ -662,7 +668,7 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 | 7 | `GET /catalog/feed` | ✅ fait |
 | 8 | `GET /catalog/pos/:slug` | ✅ fait |
 | 9 | `GET /catalog/pos/:slug/dish/:dishSlug` | ✅ fait |
-| 10 | `GET /catalog/map` | ❌ créer |
+| 10 | `GET /catalog/map` | ✅ fait |
 | 11 | `GET /catalog/search` | ❌ créer |
 | 12 | `GET /catalog/qr/:code` | ❌ créer |
 | 13 | `GET /catalog/locate` | ❌ créer |
@@ -737,9 +743,9 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 | Catégorie | ❌ Créer | 🔧 Adapter | ✅ OK |
 |---|---|---|---|
 | Auth (P0) | 1 | 5 | — |
-| Catalog public (P1) | 5 | 1 | 4 |
+| Catalog public (P1) | 4 | 1 | 5 |
 | Vendeur (P2) | 13 | — | — |
 | Client enrichi (P3) | 3 | — | — |
 | Dashboard admin (P4) | 12 | 2 | — |
 | CRUDs existants | — | 8 | 8 |
-| **Total** | **34** | **16** | **12** |
+| **Total** | **33** | **16** | **13** |
