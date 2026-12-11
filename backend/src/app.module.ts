@@ -47,6 +47,8 @@ import { VendorNoticesModule } from './vendor-notices/vendor-notices.module';
 import { RolePermissionsModule } from './role-permissions/role-permissions.module';
 import { SessionsModule } from './sessions/sessions.module';
 import { CatalogModule } from './catalog/catalog.module';
+import { UsersAdminModule } from './users-admin/users-admin.module';
+import { GeographyAdminModule } from './geography-admin/geography-admin.module';
 
 @Module({
   imports: [
@@ -95,6 +97,8 @@ import { CatalogModule } from './catalog/catalog.module';
     RolePermissionsModule,
     SessionsModule,
     CatalogModule,
+    UsersAdminModule,
+    GeographyAdminModule,
   ],
   providers: [
     {

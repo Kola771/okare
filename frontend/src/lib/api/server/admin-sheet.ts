@@ -1,5 +1,5 @@
 /**
- * Fiche d'un point côté équipe (DB3) — GET /team/pos/:id/sheet · GET /team/pos/:id/ads · GET /team/ads.
+ * Fiche d'un point côté équipe (DB3) — GET /points-of-sale/:id · GET /team/pos/:id/ads · GET /team/ads.
  * Les pubs sont des exemples d'affichage (aucun paiement en phase 1).
  */
 import 'server-only';
@@ -7,8 +7,9 @@ import { db } from '@/mocks';
 import type { AdSampleStatus } from '@/mocks/ads';
 import { addDays, businessDate } from '@/shared/time';
 import type { AdPlan } from '@/shared/enums';
-import { posInfoOf, type PosInfo } from './pos-manage';
-import { assertPos } from './mock/manage';
+import type { PosInfo } from './pos-manage';
+import { api } from './http';
+import { type FullPosApi } from './admin-pos';
 import { mockNow, simulate } from './mock/runtime';
 import { requireTeam } from './mock/team';
 
@@ -31,35 +32,32 @@ function adRows(posId: string): AdRow[] {
   }));
 }
 
-/** Date de fin de la mise en avant en cours (null si aucune). */
 export function featuredUntil(posId: string): string | null {
   return adRows(posId).find((a) => a.status === 'ACTIVE')?.end ?? null;
 }
 
-export function getPosSheet(posId: string): Promise<PosSheet> {
-  return simulate(() => {
-    const { pos } = assertPos(posId, 'pos.update');
-    const vendor = db.vendors.find((v) => v.id === pos.vendorId)!;
-    const today = businessDate(mockNow());
-    const special = db.dailySpecials.filter((s) => s.posId === pos.id && s.businessDate === today).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
-    return {
-      info: posInfoOf(pos), location: pos.location, accuracyM: pos.locationAccuracyM,
-      whatsappVerifiedAt: pos.whatsappVerifiedAt, consentAt: pos.consentAt,
-      vendor: { id: vendor.id, name: vendor.contactName ?? vendor.displayName, hasAccount: !!vendor.userId },
-      agentName: db.users.find((u) => u.id === vendor.followedById)?.fullName ?? null,
-      featuredUntil: featuredUntil(pos.id), specialPublishedAt: special?.createdAt ?? null,
-    };
-  });
+export async function getPosSheet(posId: string): Promise<PosSheet> {
+  const p = await api<FullPosApi>(`/points-of-sale/${posId}`, { query: { _t: Date.now() } });
+  const v = p.vendor;
+  return {
+    info: {
+      name: p.name, type: p.type, description: p.description, landmark: p.landmark,
+      whatsappPhone: p.whatsappPhone, callPhone: p.callPhone, hasPublicPlace: p.hasPublicPlace,
+      servesOnSite: p.servesOnSite, servesTakeaway: p.servesTakeaway, delivers: p.delivers,
+      acceptsCash: p.acceptsCash, acceptsMomo: p.acceptsMomo, version: p.version,
+      zoneName: p.zone?.name ?? '', neighborhood: null,
+    },
+    location: { lat: p.locationLat, lng: p.locationLng }, accuracyM: p.locationAccuracyM,
+    whatsappVerifiedAt: p.whatsappVerifiedAt, consentAt: p.consentAt,
+    vendor: { id: v?.id ?? p.vendorId, name: v?.contactName ?? v?.displayName ?? '', hasAccount: !!v?.userId },
+    agentName: null, featuredUntil: null, specialPublishedAt: null,
+  };
 }
 
 export function getPosAds(posId: string): Promise<AdRow[]> {
-  return simulate(() => {
-    const { pos } = assertPos(posId, 'pos.update');
-    return adRows(pos.id);
-  });
+  return simulate(() => adRows(posId));
 }
 
-/** État « mise en avant » par vendeur (colonne de DB8). */
 export function vendorAdLabel(vendorId: string): string {
   const posIds = db.pointsOfSale.filter((p) => p.vendorId === vendorId).map((p) => p.id);
   const ads = db.adSamples.filter((a) => posIds.includes(a.posId));

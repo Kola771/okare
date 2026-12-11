@@ -1,36 +1,49 @@
 /** Vues et contrôles de périmètre pour la gestion des points de vente (vendeur, agent de la zone, admin) — 5.3. */
 import 'server-only';
 import { db } from '@/mocks';
-import type { Permission } from '@/shared/permissions';
+import { canOnPos, type Permission } from '@/shared/permissions';
 import { addDays, businessDate } from '@/shared/time';
 import type { PointOfSale, User } from '@/shared/types';
 import type { ManagedPos } from '../../seller-dto';
 import { ApiError, ERR } from '../../errors';
-import { demoUser, newId, requireUser } from './runtime';
+import { newId, requireUser } from './runtime';
+import { rolePermissionTable } from './team';
 import { openStatusOf } from './views';
 
 export function actorScope(user: User) {
-  return { id: user.id, roles: user.roles, agentZoneIds: db.agentZones.filter((a) => a.userId === user.id).map((a) => a.zoneId) };
+  return { id: user.id, role: user.role, agentZoneIds: db.agentZones.filter((a) => a.userId === user.id).map((a) => a.zoneId) };
 }
 
 /** ScopeService.assertPos : 404 si le point n'existe pas, 403 hors périmètre. */
 export function assertPos(posId: string, perm: Permission): { user: User; pos: PointOfSale } {
-  void perm; // Accès libre en phase 1 : périmètre (canOnPos) appliqué avec le backend.
   const user = requireUser();
   const pos = db.pointsOfSale.find((p) => p.id === posId && !p.deletedAt);
   if (!pos) throw new ApiError(ERR.NOT_FOUND, 'Point de vente introuvable.', 404);
+  const vendorUserId = db.vendors.find((v) => v.id === pos.vendorId)?.userId ?? null;
+  if (!canOnPos(actorScope(user), { zoneId: pos.zoneId, vendorUserId }, perm, rolePermissionTable())) {
+    throw new ApiError(ERR.FORBIDDEN, 'Tu ne peux pas gérer ce point de vente.', 403);
+  }
   return { user, pos };
 }
 
-const DEMO_VENDOR_USER = '0193a200-0000-7000-8000-00000000000a';
-
-/** Le vendeur du compte connecté (ou, en accès libre, la vendeuse de démonstration). */
+/**
+ * La fiche vendeur du compte connecté. Un compte qui n'en a pas encore (vendeur tout juste créé, ou membre de
+ * l'équipe sur l'espace vendeur) reçoit une fiche vide : son espace affiche « aucun point de vente ».
+ */
 export function currentVendor() {
   const user = requireUser();
-  // Accès libre en phase 1 : un compte sans point de vente voit la vendeuse de démonstration (Chez Maman).
-  const vendor = db.vendors.find((v) => v.userId === user.id && !v.deletedAt)
-    ?? db.vendors.find((v) => v.userId === DEMO_VENDOR_USER)!;
-  return { user: vendor.userId === user.id ? user : demoUser(DEMO_VENDOR_USER), vendor };
+  let vendor = db.vendors.find((v) => v.userId === user.id && !v.deletedAt);
+  if (!vendor) {
+    const now = new Date().toISOString();
+    vendor = {
+      id: newId(), displayName: user.fullName ?? 'Mon commerce', contactName: user.fullName, contactPhone: user.phone ?? '',
+      email: user.email, userId: user.id, followedById: null, notes: null, mainPosId: null, mainPosComputedAt: null,
+      firstPublishedAt: null, subscriptionNoticeAt: null, subscriptionRequiredFrom: null, createdById: user.id,
+      createdAt: now, updatedAt: now, deletedAt: null,
+    };
+    db.vendors.push(vendor);
+  }
+  return { user, vendor };
 }
 
 export function contactsBetween(posId: string, from: string, to: string) {
@@ -74,7 +87,7 @@ export function managedPos(pos: PointOfSale, now: Date): ManagedPos {
 /** Écrit une ligne du journal d'audit (17) et marque l'auteur de la modification. */
 export function audit(user: User, action: string, entityType: string, entityId: string, before: unknown, after: unknown) {
   db.auditLogs.unshift({
-    id: newId(), actorId: user.id, actorRole: user.roles[user.roles.length - 1] ?? null, action, entityType, entityId,
+    id: newId(), actorId: user.id, actorRole: user.role, action, entityType, entityId,
     before: before ?? null, after: after ?? null, ipHash: null, createdAt: new Date().toISOString(),
   });
 }

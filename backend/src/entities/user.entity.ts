@@ -79,6 +79,9 @@ export class User {
   blockedReason!: string | null;
 
   @Column({ type: 'timestamp', nullable: true })
+  blockedAt!: Date | null;
+
+  @Column({ type: 'timestamp', nullable: true })
   lastSeenAt!: Date | null;
 
   @CreateDateColumn()

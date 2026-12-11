@@ -9,8 +9,8 @@ import { getFollowUp, getPendingFollowUp, type PendingFollowUp } from '@/lib/api
 import { useSession } from '@/components/providers/SessionProvider';
 import { FollowUpSheet } from './FollowUpSheet';
 
-/** Ouverture automatique au retour dans l'appli (9.5 a) : à réactiver avec le backend et les vrais comptes. */
-const AUTO_OPEN = false;
+/** Ouverture automatique au retour dans l'appli (9.5 a) : active, les comptes viennent du backend. */
+const AUTO_OPEN = true;
 
 export function FollowUpGate() {
   const { me } = useSession();
@@ -28,8 +28,6 @@ export function FollowUpGate() {
   }, [me, current, dismissed]);
 
   useEffect(() => {
-    // Phase 1 (accès libre, cliente de démonstration partout) : pas d'ouverture automatique, sinon la fenêtre
-    // s'ouvrirait sur chaque page. Ouverture à la demande : /pages ou « Il t'a répondu ? » des derniers contacts.
     if (!AUTO_OPEN) return;
     void check();
     const onVisible = () => document.visibilityState === 'visible' && void check();

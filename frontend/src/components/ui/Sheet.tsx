@@ -18,11 +18,13 @@ interface Props {
 
 export function Sheet({ open, onClose, labelledBy, children, maxWidth = 'lg:max-w-[480px]' }: Props) {
   const panel = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCloseRef.current();
     document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
     panel.current?.focus();
@@ -31,7 +33,7 @@ export function Sheet({ open, onClose, labelledBy, children, maxWidth = 'lg:max-
       document.body.style.overflow = '';
       prev?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
   return (

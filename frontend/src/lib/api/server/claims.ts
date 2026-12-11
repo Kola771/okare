@@ -27,7 +27,8 @@ function vendorOrThrow(vendorId: string) {
 function link(vendorId: string, user: User, by: User) {
   const v = vendorOrThrow(vendorId);
   v.userId = user.id;
-  if (!user.roles.includes('VENDOR')) user.roles = [...user.roles, 'VENDOR'];
+  // Un client devient vendeur ; un compte d'équipe garde son rôle (une personne = un rôle).
+  if (user.role === 'CLIENT') user.role = 'VENDOR';
   audit(by, 'vendor.claim', 'Vendor', v.id, { userId: null }, { userId: user.id });
   return v;
 }

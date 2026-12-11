@@ -6,6 +6,7 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { Session } from '@/entities/session.entity';
 import { User } from '@/entities/user.entity';
+import type { AuthUser } from './auth.types';
 
 interface JwtPayload {
   sub: string;
@@ -36,7 +37,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  async validate(payload: JwtPayload): Promise<User> {
+  async validate(payload: JwtPayload): Promise<AuthUser> {
     try {
       const session = await this.sessionRepo.findOne({
         where: { id: payload.sid },
@@ -58,7 +59,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         throw new UnauthorizedException('Compte bloqué.');
       }
 
-      return user;
+      // sessionId : utilisé par POST /auth/logout pour révoquer la session courante.
+      return Object.assign(user, { sessionId: session.id });
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error;
       throw new UnauthorizedException('Authentification échouée.');

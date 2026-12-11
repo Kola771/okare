@@ -15,9 +15,12 @@ async function bootstrap() {
     rawBody: true,
   });
 
-  if (process.env.NODE_ENV === 'production') {
-    app.set('trust proxy', 1);
-  }
+  // Les appels arrivent du serveur Next (BFF) qui transmet l'IP du client dans X-Forwarded-For :
+  // en dev on fait confiance au loopback, en prod au premier proxy. Surchargeable par TRUST_PROXY.
+  app.set(
+    'trust proxy',
+    process.env.TRUST_PROXY ?? (process.env.NODE_ENV === 'production' ? 1 : 'loopback'),
+  );
 
   app.use(
     helmet({
@@ -25,6 +28,7 @@ async function bootstrap() {
         process.env.NODE_ENV === 'production'
           ? { maxAge: 31_536_000, includeSubDomains: true }
           : false,
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
     }),
   );
 
@@ -49,9 +53,14 @@ async function bootstrap() {
         const messages = errors.flatMap((e) =>
           Object.values(e.constraints ?? {}),
         );
+        // details : premier message par champ, pour afficher l'erreur sous le bon champ côté front.
+        const details = Object.fromEntries(
+          errors.map((e) => [e.property, Object.values(e.constraints ?? {})[0] ?? 'Valeur invalide.']),
+        );
         return new BadRequestException({
           code: 'VALIDATION_ERROR',
           message: messages,
+          details,
           error: 'Erreur de validation',
         });
       },

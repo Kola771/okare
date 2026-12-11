@@ -33,7 +33,7 @@ export function LoginScreen() {
   const params = useSearchParams();
   const initial: LoginMode = params.get('forgot') ? 'forgot' : params.get('signup') ? 'register' : 'login';
   const [mode, setMode] = useState<LoginMode>(initial);
-  const next = params.get('next') ?? '/';
+  const next = params.get('next');
   useEffect(() => setMode(initial), [initial]);
 
   return (

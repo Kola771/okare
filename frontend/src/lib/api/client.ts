@@ -10,7 +10,7 @@ import type { Registry } from './server/registry';
 type Fn<K extends keyof Registry> = Registry[K] extends (...a: infer A) => Promise<infer R> ? (...a: A) => Promise<R> : never;
 
 /** Fonctions qui changent la session : on prévient l'interface pour qu'elle relise le compte. */
-const SESSION = new Set(['register', 'login', 'loginWithGoogle', 'logout', 'deleteMe', 'demoLoginAs']);
+const SESSION = new Set(['register', 'login', 'logout', 'deleteMe']);
 
 function call<K extends keyof Registry>(name: K): Fn<K> {
   return (async (...args: unknown[]) => {
@@ -22,6 +22,7 @@ function call<K extends keyof Registry>(name: K): Fn<K> {
 }
 
 export const createUser = call('createUser');
+export const restoreUser = call('restoreUser');
 export const updateUser = call('updateUser');
 export const deleteUser = call('deleteUser');
 export const addFavorite = call('addFavorite');
@@ -41,12 +42,16 @@ export const createShareLink = call('createShareLink');
 export const createZone = call('createZone');
 export const deleteMe = call('deleteMe');
 export const deleteMedia = call('deleteMedia');
+export const deleteCity = call('deleteCity');
+export const deleteCountry = call('deleteCountry');
 export const deleteNeighborhood = call('deleteNeighborhood');
 export const deletePos = call('deletePos');
-export const demoLoginAs = call('demoLoginAs');
+export const deleteZone = call('deleteZone');
 export const dishAction = call('dishAction');
 export const forgotPassword = call('forgotPassword');
 export const getAdminDashboard = call('getAdminDashboard');
+export const getVendor = call('getVendor');
+export const getVendorPos = call('getVendorPos');
 export const getDish = call('getDish');
 export const getDishCategories = call('getDishCategories');
 export const getFavoriteIds = call('getFavoriteIds');
@@ -66,6 +71,8 @@ export const getPendingFollowUp = call('getPendingFollowUp');
 export const getPos = call('getPos');
 export const getPosAds = call('getPosAds');
 export const getPosCover = call('getPosCover');
+export const getPosPhotos = call('getPosPhotos');
+export const removePosPhoto = call('removePosPhoto');
 export const getPosHistory = call('getPosHistory');
 export const getPosInfo = call('getPosInfo');
 export const getPosReviews = call('getPosReviews');
@@ -88,7 +95,6 @@ export const listVendors = call('listVendors');
 export const listZonesAdmin = call('listZonesAdmin');
 export const locate = call('locate');
 export const login = call('login');
-export const loginWithGoogle = call('loginWithGoogle');
 export const logout = call('logout');
 export const markPricesChecked = call('markPricesChecked');
 export const moderatePos = call('moderatePos');
@@ -113,9 +119,13 @@ export const setDayStatus = call('setDayStatus');
 export const setFavoritesDigest = call('setFavoritesDigest');
 export const setRolePermission = call('setRolePermission');
 export const setUserBlocked = call('setUserBlocked');
-export const setUserRoles = call('setUserRoles');
+export const setUserRole = call('setUserRole');
 export const setZoneActive = call('setZoneActive');
 export const updateMe = call('updateMe');
+export const removeDishPhoto = call('removeDishPhoto');
+export const uploadDishPhoto = call('uploadDishPhoto');
 export const updatePosInfo = call('updatePosInfo');
+export const updateCity = call('updateCity');
+export const updateCountry = call('updateCountry');
 export const updateVendorProfile = call('updateVendorProfile');
 export const updateZone = call('updateZone');

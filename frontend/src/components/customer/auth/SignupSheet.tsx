@@ -6,7 +6,6 @@
  */
 import { useState } from 'react';
 import { useSession } from '@/components/providers/SessionProvider';
-import { useToast } from '@/components/providers/ToastProvider';
 import { DishImage } from '@/components/ui/DishImage';
 import { Sheet } from '@/components/ui/Sheet';
 import { GoogleButton, OrSeparator } from './GoogleButton';
@@ -14,7 +13,6 @@ import { PhoneAuthForm } from './PhoneAuthForm';
 
 export function SignupSheet() {
   const { pendingIntent, closeAuth, completeAuth } = useSession();
-  const toast = useToast();
   const [mode, setMode] = useState<'register' | 'login'>('register');
   const done = () => void completeAuth();
 
@@ -39,7 +37,7 @@ export function SignupSheet() {
           ? 'Crée ton compte en 10 secondes. Ensuite, WhatsApp s’ouvre avec ta commande déjà écrite.'
           : 'Connecte-toi : ta commande reprend juste après.'}
       </p>
-      <GoogleButton onDone={done} onError={(m) => toast(m, 'error')} />
+      <GoogleButton />
       <OrSeparator text={mode === 'register' ? 'ou avec ton numéro' : 'ou'} />
       <PhoneAuthForm
         key={mode}

@@ -1,17 +1,59 @@
 'use client';
 
 /** Publier / modifier un plat — écran 8 (et panneau « Modifier le plat » de VD3). Publié tout de suite. */
-import { Camera, Trash2 } from 'lucide-react';
+import { Camera, Trash2, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { dishAction, errorMessage, getDishCategories, getMenu, isApiError, saveDish, type MenuDish } from '@/lib/api';
+import { useRef, useState } from 'react';
+import { dishAction, errorMessage, getDishCategories, getMenu, isApiError, removeDishPhoto, saveDish, uploadDishPhoto, type MenuDish } from '@/lib/api';
 import { btn, PageHead, Panel } from '@/components/admin/AdminParts';
 import { useApi } from '@/components/admin/useApi';
 import { useToast } from '@/components/providers/ToastProvider';
 import { Switch, TextField } from '@/components/ui/Fields';
 import { DishImage } from '@/components/ui/DishImage';
 import { ErrorState, LoadingList } from '@/components/ui/States';
+import { compressImage } from '@/lib/image/compress';
 import { MEAL_MOMENTS, MEAL_MOMENT_LABEL, type MealMoment } from '@/shared/enums';
+
+function DishPhoto({ illustrationKey, photo, onPhoto }: { illustrationKey: string | null; photo: string | null; onPhoto: (v: string | null) => void }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function pick(file: File | undefined) {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const result = await compressImage(file);
+      onPhoto(result.dataUrl);
+    } catch { /* ignore */ } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-4">
+      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+      {photo ? (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={photo} alt="Photo du plat" className="h-24 w-32 rounded-2xl object-cover" />
+          <div className="flex gap-2">
+            <button type="button" className={btn.secondary} onClick={() => fileRef.current?.click()} disabled={busy}>
+              <Camera size={16} /> Changer</button>
+            <button type="button" className={`${btn.secondary} text-erreur`} onClick={() => onPhoto(null)}>
+              <X size={16} /> Retirer</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <span className="block h-24 w-32 overflow-hidden rounded-2xl"><DishImage illustrationKey={illustrationKey} alt="" /></span>
+          <button type="button" className={btn.secondary} onClick={() => fileRef.current?.click()} disabled={busy}>
+            <Camera size={16} /> {busy ? 'Chargement…' : 'Changer la photo'}</button>
+        </>
+      )}
+    </div>
+  );
+}
 
 function Form({ posId, back, dish, categories }: { posId: string; back: string; dish: MenuDish | null; categories: { id: string; name: string; illustrationKey: string | null }[] }) {
   const router = useRouter();
@@ -23,16 +65,21 @@ function Form({ posId, back, dish, categories }: { posId: string; back: string; 
   const [description, setDescription] = useState(dish?.description ?? '');
   const [special, setSpecial] = useState(dish?.isSpecial ?? false);
   const [available, setAvailable] = useState(!dish?.isSoldOut);
+  const [photo, setPhoto] = useState<string | null>(dish?.photoUrl ?? null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const key = categories.find((c) => c.id === categoryId)?.illustrationKey ?? dish?.illustrationKey;
+  const key = categories.find((c) => c.id === categoryId)?.illustrationKey ?? dish?.illustrationKey ?? null;
 
   async function save() {
     setBusy(true);
     setErrors({});
     try {
-      await saveDish(posId, dish?.id ?? null, { name, priceXof: Number(price.replace(/\s/g, '')), moment, categoryId: categoryId || null,
+      const isNewPhoto = photo?.startsWith('data:') ? photo : undefined;
+      const photoRemoved = !photo && !!dish?.photoUrl;
+      const { id } = await saveDish(posId, dish?.id ?? null, { name, priceXof: Number(price.replace(/\s/g, '')), moment, categoryId: categoryId || null,
         description, isSpecial: special, available });
+      if (dish?.id && dish.photoUrl && (isNewPhoto || photoRemoved)) await removeDishPhoto(dish.id);
+      if (isNewPhoto) await uploadDishPhoto(id, isNewPhoto);
       toast(dish ? 'Plat enregistré' : 'Plat publié', 'success');
       router.push(back);
     } catch (e) {
@@ -47,15 +94,11 @@ function Form({ posId, back, dish, categories }: { posId: string; back: string; 
     <>
       <PageHead title={dish ? 'Modifier le plat' : 'Nouveau plat'} sub="Les clients voient le changement tout de suite." />
       <Panel>
-        <div className="flex items-center gap-4">
-          <span className="block h-24 w-32 overflow-hidden rounded-2xl"><DishImage illustrationKey={key} alt="" /></span>
-          <button type="button" className={btn.secondary} onClick={() => toast('L’envoi de photos arrive avec le branchement de l’API.')}>
-            <Camera size={16} /> Changer la photo</button>
-        </div>
+        <DishPhoto illustrationKey={key} photo={photo} onPhoto={setPhoto} />
         <div className="grid gap-4 md:grid-cols-2">
           <TextField label="Nom du plat" value={name} onChange={(e) => setName(e.target.value)} error={errors.name} maxLength={60} />
           <TextField label="Prix (FCFA)" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} error={errors.priceXof} />
-          <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-encre">Catégorie
+          <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-encre">Cat&eacute;gorie
             <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="min-h-[52px] rounded-[14px] border border-bordure-douce bg-surface px-3 text-base font-normal">
               <option value="">Autre</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select></label>
@@ -90,6 +133,6 @@ export function DishFormScreen({ posId, dishId, back = `/seller/points/${posId}/
   if (menu.error) return <ErrorState message={menu.error} onRetry={menu.reload} />;
   if (menu.loading || cats.loading) return <LoadingList count={2} className="h-40" />;
   const dish = dishId ? menu.data?.find((d) => d.id === dishId) ?? null : null;
-  if (dishId && !dish) return <ErrorState message="Ce plat n’existe plus." />;
+  if (dishId && !dish) return <ErrorState message="Ce plat n'existe plus." />;
   return <Form posId={posId} back={back} dish={dish} categories={cats.data ?? []} />;
 }

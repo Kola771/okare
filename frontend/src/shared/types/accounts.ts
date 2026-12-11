@@ -18,7 +18,8 @@ export interface User {
   passwordHash: string | null;
   fullName: string | null;
   avatarMediaId: Uuid | null;
-  roles: Role[];
+  /** Rôle unique du compte (une personne = un rôle). */
+  role: Role;
   homeZoneId: Uuid | null;
   budgetMaxXof: number | null;
   notifyFavorites: boolean;

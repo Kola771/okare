@@ -14,7 +14,7 @@ export const USER_GERARD = mockId(2, 30);
 /** Gérard, du Bon Goût : il a créé un compte client avec le numéro de sa fiche. */
 export const CLAIM_USERS: User[] = [{
   id: USER_GERARD, phone: '+2290197000006', email: null, googleSub: null, passwordHash: 'mock', fullName: 'Gérard Ahouansou',
-  avatarMediaId: null, roles: ['CLIENT'], homeZoneId: ZONE.CADJEHOUN, budgetMaxXof: null, notifyFavorites: true, askFollowUp: true,
+  avatarMediaId: null, role: 'CLIENT', homeZoneId: ZONE.CADJEHOUN, budgetMaxXof: null, notifyFavorites: true, askFollowUp: true,
   notifyNews: false, phoneVerifiedAt: T0, totpSecret: null, totpEnabledAt: null, isBlocked: false, blockedReason: null,
   lastSeenAt: isoDaysAgo(0.05), createdAt: isoDaysAgo(2), updatedAt: isoDaysAgo(2), deletedAt: null,
 }];

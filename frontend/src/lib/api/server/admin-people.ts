@@ -1,155 +1,86 @@
 /**
- * Utilisateurs, rôles, signalements, audit, médias, paramètres (DB6, DB7, DB9, DB10, DB11, DB12).
+ * Utilisateurs (API NestJS), rôles, signalements, audit, paramètres (mock).
+ *
+ * Les fonctions utilisateurs (listUsers, createUser, updateUser, deleteUser, setUserBlocked, setUserRole)
+ * appellent GET/POST/PATCH/DELETE /admin/users sur l'API NestJS.
+ * Les autres fonctions (reports, audit, settings, roles) gardent les données fictives en attendant.
  */
 import 'server-only';
 import { db } from '@/mocks';
-import { maskPhone } from '@/shared/format';
 import { DEFAULT_PERMISSIONS, type Permission } from '@/shared/permissions';
 import type { ReportReason, ReportStatus, Role } from '@/shared/enums';
 import { ApiError, ERR } from '../errors';
+import { api } from './http';
 import { audit } from './mock/manage';
 import { persist, simulate } from './mock/runtime';
-import { requireTeam, rolePermissionTable } from './mock/team';
+import { requireTeam } from './mock/team';
 
-export interface AdminUserRow { id: string; name: string; phone: string; email: string; contact: string; roles: Role[]; login: string; totp: string; scope: string; lastSeen: string | null; blocked: boolean }
+/* ------------------------------------------------------------------ */
+/*  UTILISATEURS — branchés sur l'API NestJS /admin/users              */
+/* ------------------------------------------------------------------ */
+
+export interface AdminUserRow { id: string; name: string; phone: string; email: string; contact: string; role: Role; login: string; totp: string; scope: string; lastSeen: string | null; blocked: boolean; blockedAt: string | null; blockedReason: string | null; deleted: boolean; deletedAt: string | null }
 
 export function listUsers(): Promise<AdminUserRow[]> {
-  return simulate(() => {
-    const { user: me } = requireTeam('user.manage');
-    const superAdmin = me.roles.includes('SUPER_ADMIN');
-    return db.users.filter((u) => !u.deletedAt).map((u) => {
-      const team = u.roles.some((r) => r === 'FIELD_AGENT' || r === 'ADMIN' || r === 'SUPER_ADMIN');
-      const role = u.roles[0] ?? 'CLIENT';
-      const zones = role === 'FIELD_AGENT' ? db.agentZones.filter((a) => a.userId === u.id).map((a) => db.zones.find((z) => z.id === a.zoneId)?.name).join(', ') : '';
-      const points = role === 'VENDOR' ? db.pointsOfSale.filter((p) => db.vendors.find((v) => v.id === p.vendorId)?.userId === u.id).length : 0;
-      let scope = '—';
-      if (role === 'ADMIN' || role === 'SUPER_ADMIN') scope = 'Toutes';
-      else if (role === 'FIELD_AGENT' && zones) scope = zones;
-      else if (role === 'VENDOR' && points) scope = `${points} point${points > 1 ? 's' : ''} de vente`;
-      return {
-        id: u.id, name: u.fullName ?? 'Client', roles: u.roles, blocked: u.isBlocked, lastSeen: u.lastSeenAt ?? u.updatedAt,
-        phone: team || role === 'VENDOR' || superAdmin ? u.phone ?? '' : maskPhone(u.phone),
-        email: u.email ?? '',
-        contact: u.email ?? (team || role === 'VENDOR' || superAdmin ? u.phone ?? '' : maskPhone(u.phone)),
-        login: u.googleSub ? 'Google' : 'Téléphone', totp: team ? (u.totpEnabledAt ? 'Activée' : 'À activer') : '—',
-        scope,
-      };
-    });
-  });
+  return api<AdminUserRow[]>('/admin/users');
 }
 
-export function setUserBlocked(userId: string, blocked: boolean, reason?: string): Promise<{ ok: true }> {
-  return simulate(() => {
-    const { user } = requireTeam('user.manage');
-    const u = db.users.find((x) => x.id === userId);
-    if (!u) throw new ApiError(ERR.NOT_FOUND, 'Utilisateur introuvable.', 404);
-    if (u.id === user.id) throw new ApiError(ERR.FORBIDDEN, 'Tu ne peux pas te bloquer toi-même.', 403);
-    Object.assign(u, { isBlocked: blocked, blockedReason: blocked ? reason ?? null : null });
-    audit(user, blocked ? 'user.block' : 'user.unblock', 'User', u.id, null, { reason });
-    persist();
-    return { ok: true as const };
-  });
-}
-
-export function setUserRoles(userId: string, roles: Role[]): Promise<{ ok: true }> {
-  return simulate(() => {
-    const { user } = requireTeam('role.assign');
-    const u = db.users.find((x) => x.id === userId);
-    if (!u) throw new ApiError(ERR.NOT_FOUND, 'Utilisateur introuvable.', 404);
-    const before = u.roles;
-    u.roles = roles.length ? roles : ['CLIENT'];
-    audit(user, 'role.assign', 'User', u.id, { roles: before }, { roles: u.roles });
-    persist();
-    return { ok: true as const };
-  });
-}
-
-export interface CreateUserInput { fullName: string; phone?: string; email?: string; roles: Role[] }
+export interface CreateUserInput { fullName: string; phone?: string; email?: string; role: Role; password?: string }
 
 export function createUser(input: CreateUserInput): Promise<{ id: string }> {
-  return simulate(() => {
-    const { user } = requireTeam('user.manage');
-    if (input.phone && db.users.some((u) => u.phone === input.phone && !u.deletedAt)) {
-      throw new ApiError(ERR.CONFLICT, 'Ce numéro de téléphone est déjà utilisé.', 409);
-    }
-    if (input.email && db.users.some((u) => u.email === input.email && !u.deletedAt)) {
-      throw new ApiError(ERR.CONFLICT, 'Cet e-mail est déjà utilisé.', 409);
-    }
-    const id = crypto.randomUUID();
-    const now = new Date().toISOString();
-    db.users.push({
-      id, phone: input.phone ?? null, email: input.email ?? null, googleSub: null, passwordHash: null,
-      fullName: input.fullName, avatarMediaId: null, roles: input.roles.length ? input.roles : ['CLIENT'],
-      homeZoneId: null, budgetMaxXof: null, notifyFavorites: true, askFollowUp: true, notifyNews: false,
-      phoneVerifiedAt: null, totpSecret: null, totpEnabledAt: null,
-      isBlocked: false, blockedReason: null, lastSeenAt: null,
-      createdAt: now, updatedAt: now, deletedAt: null,
-    });
-    audit(user, 'user.create', 'User', id, null, { fullName: input.fullName, roles: input.roles });
-    persist();
-    return { id };
-  });
+  return api<{ id: string }>('/admin/users', { method: 'POST', body: input });
 }
 
-export interface UpdateUserInput { fullName?: string; phone?: string; email?: string; roles?: Role[] }
+export interface UpdateUserInput { fullName?: string; phone?: string; email?: string; role?: Role }
 
 export function updateUser(userId: string, input: UpdateUserInput): Promise<{ ok: true }> {
-  return simulate(() => {
-    const { user } = requireTeam('user.manage');
-    const u = db.users.find((x) => x.id === userId);
-    if (!u) throw new ApiError(ERR.NOT_FOUND, 'Utilisateur introuvable.', 404);
-    if (input.phone && input.phone !== u.phone && db.users.some((x) => x.phone === input.phone && !x.deletedAt && x.id !== userId)) {
-      throw new ApiError(ERR.CONFLICT, 'Ce numéro de téléphone est déjà utilisé.', 409);
-    }
-    if (input.email && input.email !== u.email && db.users.some((x) => x.email === input.email && !x.deletedAt && x.id !== userId)) {
-      throw new ApiError(ERR.CONFLICT, 'Cet e-mail est déjà utilisé.', 409);
-    }
-    const before = { fullName: u.fullName, phone: u.phone, email: u.email, roles: u.roles };
-    if (input.fullName !== undefined) u.fullName = input.fullName;
-    if (input.phone !== undefined) u.phone = input.phone || null;
-    if (input.email !== undefined) u.email = input.email || null;
-    if (input.roles) u.roles = input.roles.length ? input.roles : ['CLIENT'];
-    u.updatedAt = new Date().toISOString();
-    audit(user, 'user.update', 'User', u.id, before, { fullName: u.fullName, phone: u.phone, email: u.email, roles: u.roles });
-    persist();
-    return { ok: true as const };
-  });
+  return api<{ ok: true }>(`/admin/users/${userId}`, { method: 'PATCH', body: input });
 }
 
 export function deleteUser(userId: string): Promise<{ ok: true }> {
-  return simulate(() => {
-    const { user } = requireTeam('user.manage');
-    const u = db.users.find((x) => x.id === userId);
-    if (!u) throw new ApiError(ERR.NOT_FOUND, 'Utilisateur introuvable.', 404);
-    if (u.id === user.id) throw new ApiError(ERR.FORBIDDEN, 'Tu ne peux pas supprimer ton propre compte.', 403);
-    u.deletedAt = new Date().toISOString();
-    audit(user, 'user.delete', 'User', u.id, null, null);
-    persist();
-    return { ok: true as const };
-  });
+  return api<{ ok: true }>(`/admin/users/${userId}`, { method: 'DELETE' });
 }
 
-export function getRolePermissions(): Promise<Record<Permission, Role[]>> {
-  return simulate(() => {
-    requireTeam('audit.read');
-    return (rolePermissionTable() as Record<Permission, Role[]> | undefined) ?? { ...DEFAULT_PERMISSIONS };
-  });
+export function restoreUser(userId: string): Promise<{ ok: true }> {
+  return api<{ ok: true }>(`/admin/users/${userId}/restore`, { method: 'PATCH' });
 }
 
-export function setRolePermission(role: Role, perm: Permission, granted: boolean): Promise<{ ok: true }> {
-  return simulate(() => {
-    const { user } = requireTeam('permission.manage');
-    const table = { ...((rolePermissionTable() as Record<Permission, Role[]> | undefined) ?? DEFAULT_PERMISSIONS) };
-    const cur = new Set(table[perm]);
-    if (granted) cur.add(role);
-    else cur.delete(role);
-    table[perm] = [...cur];
-    db.settings['rolePermissions'] = table;
-    audit(user, 'permission.update', 'RolePermission', user.id, null, { role, perm, granted });
-    persist();
-    return { ok: true as const };
-  });
+export function setUserBlocked(userId: string, blocked: boolean, reason?: string): Promise<{ ok: true }> {
+  return api<{ ok: true }>(`/admin/users/${userId}/block`, { method: 'PATCH', body: { blocked, reason } });
 }
+
+export function setUserRole(userId: string, role: Role): Promise<{ ok: true }> {
+  return api<{ ok: true }>(`/admin/users/${userId}/role`, { method: 'PATCH', body: { role } });
+}
+
+/* ------------------------------------------------------------------ */
+/*  RÔLES — branchés sur l'API NestJS /role-permissions                */
+/* ------------------------------------------------------------------ */
+
+interface RolePermissionRow { role: Role; permission: string; granted: boolean }
+
+export async function getRolePermissions(): Promise<Record<Permission, Role[]>> {
+  const rows = await api<RolePermissionRow[]>('/role-permissions', { query: { _t: Date.now() } });
+  const table: Record<string, Set<Role>> = {};
+  for (const [perm, roles] of Object.entries(DEFAULT_PERMISSIONS)) table[perm] = new Set(roles);
+  for (const r of rows) {
+    if (!table[r.permission]) table[r.permission] = new Set();
+    if (r.granted) table[r.permission].add(r.role);
+    else table[r.permission].delete(r.role);
+  }
+  const result: Record<string, Role[]> = {};
+  for (const [perm, set] of Object.entries(table)) result[perm] = [...set];
+  return result as Record<Permission, Role[]>;
+}
+
+export async function setRolePermission(role: Role, perm: Permission, granted: boolean): Promise<{ ok: true }> {
+  await api<RolePermissionRow>('/role-permissions', { method: 'POST', body: { role, permission: perm, granted } });
+  return { ok: true as const };
+}
+
+/* ------------------------------------------------------------------ */
+/*  SIGNALEMENTS — encore sur données fictives                         */
+/* ------------------------------------------------------------------ */
 
 export interface AdminReportRow { id: string; posName: string; posType: string; zone: string; reason: ReportReason; comment: string | null; at: string; status: ReportStatus; effect: string; resolution: string | null }
 
@@ -181,6 +112,10 @@ export function resolveReport(id: string, status: 'RESOLVED' | 'REJECTED', resol
   });
 }
 
+/* ------------------------------------------------------------------ */
+/*  AUDIT — encore sur données fictives                                */
+/* ------------------------------------------------------------------ */
+
 export function listAudit(): Promise<{ id: string; at: string; who: string; role: string; action: string; detail: string; object: string }[]> {
   return simulate(() => {
     requireTeam('audit.read');
@@ -192,13 +127,17 @@ export function listAudit(): Promise<{ id: string; at: string; who: string; role
   });
 }
 
+/* ------------------------------------------------------------------ */
+/*  PARAMÈTRES — encore sur données fictives                           */
+/* ------------------------------------------------------------------ */
+
 export function getSettings(): Promise<Record<string, unknown>> {
   return simulate(() => {
     requireTeam('settings.manage');
     return {
-      whatsappTemplate: 'Bonjour {posName}, je vous ai trouvé sur OKARE. {dishLine}Qu’est-ce que vous avez aujourd’hui ?', reviewsMinToDisplay: 5,
+      whatsappTemplate: "Bonjour {posName}, je vous ai trouvé sur OKARE. {dishLine}Qu'est-ce que vous avez aujourd'hui ?", reviewsMinToDisplay: 5,
       vendorSelfService: true, minVendorAgeDays: 30, noticeDays: 7, vendorChannel: 'API', allowComplimentary: true,
-      announceTemplate: 'Bonjour {prenom}, merci d’être sur OKARE depuis {anciennete}. À partir du {date}, la mise en avant de {point} coûte {prix_jour} par jour : {lien}',
+      announceTemplate: "Bonjour {prenom}, merci d'être sur OKARE depuis {anciennete}. À partir du {date}, la mise en avant de {point} coûte {prix_jour} par jour : {lien}",
       fedapayMode: 'production', holdMinutes: 30, prospectThreshold: 5, teamTotp: true,
       ...((db.settings['admin'] ?? {}) as object),
     };

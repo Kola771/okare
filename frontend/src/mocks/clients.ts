@@ -1,4 +1,4 @@
-/** Favoris, contacts, suivis et avis fictifs (cliente de démonstration : Aïcha). */
+/** Favoris, contacts, suivis et avis fictifs (données des modules pas encore branchés sur l'API). */
 import type { ContactEvent, ContactFollowUp, Favorite, Review } from '@/shared/types';
 import { DISHES } from './dishes';
 import { isoDaysAgo, mockId, POS, T0, USER, ZONE } from './ids';

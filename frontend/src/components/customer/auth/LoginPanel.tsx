@@ -2,8 +2,8 @@
 
 /** Bloc de connexion / inscription partagé par l'écran 12 (mobile) et D4 (desktop). */
 import { useRouter } from 'next/navigation';
-import { useToast } from '@/components/providers/ToastProvider';
 import { useSession } from '@/components/providers/SessionProvider';
+import { homeFor, safeNext } from '@/shared/roles';
 import { ForgotForm } from './ForgotForm';
 import { GoogleButton, OrSeparator } from './GoogleButton';
 import { PhoneAuthForm } from './PhoneAuthForm';
@@ -11,14 +11,14 @@ import { PhoneAuthForm } from './PhoneAuthForm';
 export type LoginMode = 'login' | 'register' | 'forgot';
 
 export function LoginPanel({ mode, setMode, variant, next }: {
-  mode: LoginMode; setMode: (m: LoginMode) => void; variant: 'mobile' | 'desktop'; next: string;
+  mode: LoginMode; setMode: (m: LoginMode) => void; variant: 'mobile' | 'desktop'; next: string | null;
 }) {
   const router = useRouter();
-  const toast = useToast();
   const { refresh } = useSession();
+  /** Après connexion : la page demandée (?next=), sinon l'espace du rôle (client → accueil, vendeur → /seller, équipe → /dashboard). */
   const done = async () => {
-    await refresh();
-    router.push(next);
+    const me = await refresh();
+    router.push(safeNext(next) ?? (me ? homeFor(me.role) : '/'));
   };
 
   const title = mode === 'register' ? 'Crée ton compte' : mode === 'forgot' ? 'Mot de passe oublié' : 'Content de te revoir';
@@ -47,7 +47,7 @@ export function LoginPanel({ mode, setMode, variant, next }: {
         <ForgotForm onBack={() => setMode('login')} />
       ) : (
         <>
-          <GoogleButton onDone={done} onError={(m) => toast(m, 'error')} />
+          <GoogleButton />
           <OrSeparator text={variant === 'desktop' ? 'ou avec ton numéro' : 'ou'} />
           <PhoneAuthForm key={mode} mode={mode} onDone={done} showForgot={mode === 'login'}
             submitLabel={mode === 'login' ? 'Me connecter' : 'Créer mon compte'} />

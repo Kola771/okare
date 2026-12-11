@@ -15,14 +15,14 @@
 
 | Endpoint | Statut | Description |
 |---|---|---|
-| `POST /api/v1/auth/register` | 🔧 | Inscription (phone + password, argon2). Appliquer `PASSWORD_RULES` (8 car, 1 maj, 1 chiffre, 1 spécial). Retourner `Me` + cookie JWT httpOnly. |
-| `POST /api/v1/auth/login` | 🔧 | Connexion. Retourner `Me` (phoneMasked, role, homeZoneId/Name, stats {contacts, favorites, reviews}, hasGoogle). Créer une session dans `sessions`. |
-| `POST /api/v1/auth/logout` | 🔧 | Déconnexion. Révoquer la session dans `sessions`. |
-| `GET /api/v1/auth/me` | 🔧 | Profil utilisateur connecté → retourner exactement `Me`. |
+| `POST /api/v1/auth/register` | ✅ INTÉGRÉ | Inscription (phone + password, argon2). `PASSWORD_RULES` appliquées. |
+| `POST /api/v1/auth/login` | ✅ INTÉGRÉ | Connexion. Retourne `Me` + cookie JWT httpOnly. |
+| `POST /api/v1/auth/logout` | ✅ INTÉGRÉ | Déconnexion. Session révoquée. |
+| `GET /api/v1/auth/me` | ✅ INTÉGRÉ | Profil utilisateur connecté. |
 | `PATCH /api/v1/auth/me` | 🔧 | Modifier : fullName, email, homeZoneId, budgetMaxXof, notifyFavorites, askFollowUp, notifyNews. |
 | `DELETE /api/v1/auth/me` | ❌ | Soft-delete du compte + suppression favoris + déconnexion. |
 | `POST /api/v1/auth/forgot-password` | ❌ | Phase 2 (simuler `{ ok: true }`). |
-| `GET /api/v1/auth/google` | ❌ | OAuth Google. Phase 2. |
+| `GET /api/v1/auth/google` | ❌ | OAuth Google. Phase 2 (bouton affiché mais non cliquable). |
 
 **Vues concernées** : `/login`, `/account`, toutes les pages authentifiées.
 
@@ -233,7 +233,7 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 | `getZones` | `GET /api/v1/zones?active=true` | 🔧 | Existe (admin), doit être **public** pour le formulaire. |
 | `locate` | `GET /api/v1/catalog/locate?lat=&lng=` | ❌ | **Créer** (public) : trouve la zone par position. |
 | `checkDuplicates` | `POST /api/v1/points-of-sale/check-duplicates` | ❌ | **Créer** : cherche les POS proches (<50m) ou avec le même WhatsApp. |
-| `createPos` | `POST /api/v1/points-of-sale` | ✅ | Existe, mais le service doit être **enrichi** : calcul de la zone depuis lat/lng, création du vendeur si besoin, génération du slug unique et du QR code, stockage des photos (via `StorageService`), logique Particulier = 1 seul POS. |
+| `createPos` | `POST /api/v1/points-of-sale` + `POST /api/v1/media/upload/POS/:id` | ✅ INTÉGRÉ | Appelle l'API, génère slug/QR côté frontend, résout la zone depuis `GET /zones`, upload des photos en multipart. `vendorId` requis (passé depuis la fiche vendeur). |
 | `getDishCategories` | `GET /api/v1/dish-categories` | 🔧 | Rendre public. |
 
 ---
@@ -267,11 +267,11 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getMenu` | `GET /api/v1/dishes/pos/:posId` | ✅ | **Adapter** : ajouter `isSpecial`, `isSoldOut`, `specialYesterday`, `illustrationKey` (jointure dish_categories + daily_specials). |
-| `saveDish` | `POST/PATCH /api/v1/dishes` | ✅ | **Adapter** : gérer `isSpecial` → insertion/suppression dans `daily_specials`, et `available` → `soldOutOn`. |
-| `dishAction` | `POST /api/v1/dishes/:id/action` | ❌ | **Créer** : un seul endpoint pour publish/hold/sold-out/back-in-stock/delete/special-on/special-off. |
-| `repeatYesterdaySpecials` | `POST /api/v1/points-of-sale/:id/repeat-specials` | ❌ | **Créer** : copie les plats du jour d'hier vers aujourd'hui (max 3). |
-| `markPricesChecked` | `PATCH /api/v1/points-of-sale/:id/prices-checked` | ❌ | **Créer** : met à jour `pricesCheckedAt`, incrémente `version`. |
+| `getMenu` | `GET /api/v1/dishes/pos/:posId` + `GET /daily-specials/pos/:posId/date/:date` + `GET /dish-categories` | ✅ INTÉGRÉ | Compose `MenuDish[]` depuis 3 appels API (plats + specials today/yesterday + catégories pour `illustrationKey`). |
+| `saveDish` | `POST/PATCH /api/v1/dishes` + `POST/DELETE /api/v1/daily-specials` | ✅ INTÉGRÉ | Crée/modifie le plat puis gère `isSpecial` via daily-specials et `soldOutOn` via le DTO. |
+| `dishAction` | `PATCH/DELETE /api/v1/dishes/:id` + `POST/DELETE /api/v1/daily-specials` | ✅ INTÉGRÉ | Compose les bonnes requêtes selon l'action (publish, hold, sold-out, back-in-stock, delete, special-on, special-off). |
+| `repeatYesterdaySpecials` | `GET /api/v1/daily-specials/pos/:posId/date/:date` + `POST /api/v1/daily-specials` | ✅ INTÉGRÉ | Lit les specials d'hier, crée ceux d'aujourd'hui (max 3). |
+| `markPricesChecked` | `PATCH /api/v1/points-of-sale/:id/prices-checked` | ❌ | **Créer** : met à jour `pricesCheckedAt`, incrémente `version`. Reste mock. |
 
 ---
 
@@ -282,7 +282,7 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
 | `getDish` | `GET /api/v1/dishes/:id` | ✅ | Existe. |
-| `getDishCategories` | `GET /api/v1/dish-categories` | 🔧 | Rendre public. |
+| `getDishCategories` | `GET /api/v1/dish-categories` | ✅ INTÉGRÉ | Appel API avec fallback mock. Public (pas de auth guard sur GET). |
 
 ---
 
@@ -374,8 +374,8 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `listTeamPos` | `GET /api/v1/admin/pos?filter=&zone=&type=&from=&to=` | 🔧 | Existe mais ne gère pas les filtres avancés (pending, prices, lowResponse, suspended, inactive, potential). **Enrichir** la requête avec jointures sur `pos_daily_stats`, `vendors`, `zones`. |
-| `moderatePos` | `POST /api/v1/points-of-sale/:id/moderate` | ❌ | **Créer** : cycle de vie (hold, publish, suspend, reactivate, archive). Suspension = admin seulement, motif obligatoire. |
+| `listTeamPos` | `GET /api/v1/points-of-sale` (avec vendor, zone, zone.category) | ✅ INTÉGRÉ | Appelle `GET /points-of-sale`, mappe chaque POS vers `AdminPosRow` via `mapToManagedPos` (calcul `openStatus` côté frontend). Filtres (pending, prices, lowResponse, suspended, inactive, potential) appliqués côté frontend. `contacts7d`, `contacts30`, `qrScans7d`, `qrOrders7d`, `dishCount` restent à 0 (stats pas encore en backend). |
+| `moderatePos` | `POST /api/v1/points-of-sale/:id/moderate` | ❌ | **Créer** : cycle de vie (hold, publish, suspend, reactivate, archive). Suspension = admin seulement, motif obligatoire. Reste mock. |
 
 ---
 
@@ -385,9 +385,14 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getPosSheet` | `GET /api/v1/points-of-sale/:id/sheet` | ❌ | **Créer** : vue composée (PosInfo + location + vendor + agent + featured + special). |
-| `getPosAds` | `GET /api/v1/subscriptions?posId=` | 🔧 | CRUD existe. Adapter pour retourner le format `AdRow` (plan, status, dates, zones, montant). |
-| `getPosHistory` | `GET /api/v1/audit-logs?entityId=:posId` | 🔧 | CRUD existe. Ajouter un filtre par `entityId` incluant les plats du POS. |
+| `getManagedPos` | `GET /api/v1/points-of-sale/:id` (avec vendor, zone, zone.category) | ✅ INTÉGRÉ | Fiche complète via `mapToManagedPos`. Champs calculés (contacts, specials, overrides) restent aux valeurs par défaut. |
+| `getPosSheet` | `GET /api/v1/points-of-sale/:id` (vendor inclus) | ✅ INTÉGRÉ | Infos POS + vendor (nom, hasAccount) depuis l'API. `agentName`, `featuredUntil`, `specialPublishedAt` restent null (données pas encore en backend). |
+| `getPosInfo` | `GET /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Lecture des infos du POS depuis l'API. |
+| `updatePosInfo` | `PATCH /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Modification du POS via l'API (name, type, whatsapp, etc.). Validation côté frontend avant appel. |
+| `deletePos` | `DELETE /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Soft-delete via l'API. |
+| `getPosAds` | `GET /api/v1/subscriptions?posId=` | 🔧 | CRUD existe. Reste mock (données d'exemple). |
+| `getPosHistory` | `GET /api/v1/audit-logs?entityId=:posId` | 🔧 | CRUD existe. Reste mock. |
+| Menu (getMenu, saveDish, dishAction, repeatYesterdaySpecials) | `GET/POST/PATCH/DELETE /dishes` + `/daily-specials` + `/dish-categories` | ✅ INTÉGRÉ | Menu complet branché sur l'API. Horaires (`saveOpeningHours`, `setDayStatus`) restent mock. |
 | Photos | `GET/POST/DELETE /api/v1/media/…` | 🔧 | CRUD media existe. Upload via `StorageService` (Sharp). |
 
 ---
@@ -398,7 +403,8 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `listVendors` | `GET /api/v1/admin/vendors?from=&to=&zone=&city=` | 🔧 | CRUD existe. **Enrichir** : calculer `points[]`, `hasAccount`, `agentName`, `ageDays`, `contacts30`, `mainPosId`, `adLabel`. |
+| `listVendors` | `GET /api/v1/vendors` + `GET /api/v1/points-of-sale` | ✅ INTÉGRÉ | Appelle les 2 endpoints, calcule `points[]`, `hasAccount`, `ageDays`, `mainPosId` côté frontend. `agentName`, `contacts30`, `adLabel` restent à enrichir côté backend. |
+| Export CSV | — (côté client) | ✅ INTÉGRÉ | Téléchargement CSV depuis les données affichées (`lib/csv.ts`). |
 | Import XLS | `POST /api/v1/vendors/import` | ✅ | Fait. |
 
 ---
@@ -409,37 +415,45 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
+| `getVendor` | `GET /api/v1/vendors/:id` + `GET /api/v1/points-of-sale/vendor/:vendorId` | ✅ INTÉGRÉ | Rendu serveur, données API. |
+| `getVendorPos` | `GET /api/v1/points-of-sale/vendor/:vendorId` | ✅ INTÉGRÉ | Liste des POS du vendeur avec zone. |
+| `createPos` (vendeur) | `POST /api/v1/points-of-sale` | ✅ INTÉGRÉ | Nouveau POS via `/dashboard/vendors/[vendorId]/point/new`, `vendorId` passé au wizard. |
 | `createClaimCode` | `POST /api/v1/claim-requests/claim-code` | ❌ | Voir section 3.2. |
 
 ---
 
 ### 4.6 — `/dashboard/zones` (Zones — DB5)
 
-**Page** : `app/dashboard/zones/page.tsx`
+**Page** : `app/dashboard/zones/page.tsx` + `app/dashboard/geography/[countryId]/[cityId]/page.tsx`
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `listZonesAdmin` | `GET /api/v1/zones` | 🔧 | Existe. **Enrichir** : calculer `neighborhoods[]`, `points` (count), `center`, `slots`. |
-| `createZone` | `POST /api/v1/zones` | ✅ | Existe. |
-| `updateZone` | `PATCH /api/v1/zones/:id` | ✅ | Existe. |
-| `setZoneActive` | `PATCH /api/v1/zones/:id` | ✅ | Via l'update (champ `isActive`). |
-| `getPriceGrid` | `GET /api/v1/price-grid` | ✅ | Existe. |
-| `savePriceGrid` | `PATCH /api/v1/price-grid` | ✅ | Existe. |
+| `listZonesAdmin` | `GET /api/v1/zones` | ✅ INTÉGRÉ | Branché sur l'API. Cache-busting `_t` ajouté. |
+| `createZone` | `POST /api/v1/zones` | ✅ INTÉGRÉ | Résolution catégorie A/B/C → UUID via `GET /zone-categories?cityId=`. |
+| `updateZone` | `PATCH /api/v1/zones/:id` | ✅ INTÉGRÉ | Branché sur l'API. |
+| `deleteZone` | `DELETE /api/v1/zones/:id` | ✅ INTÉGRÉ | Ajouté avec Sheet de confirmation. |
+| `setZoneActive` | `PATCH /api/v1/zones/:id` | ✅ INTÉGRÉ | Via l'update (champ `isActive`). |
+| `getPriceGrid` | `GET /api/v1/price-grid` | ⏳ | Encore sur données fictives. |
+| `savePriceGrid` | `PATCH /api/v1/price-grid` | ⏳ | Encore sur données fictives. |
 
 ---
 
 ### 4.7 — `/dashboard/geography` (Pays, villes, quartiers)
 
-**Page** : `app/dashboard/geography/page.tsx`
+**Pages** : `geography/page.tsx` → `[countryId]/page.tsx` → `[countryId]/[cityId]/page.tsx` → `.../neighborhoods/page.tsx`
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getGeography` | `GET /api/v1/admin/geography` | ❌ | **Créer** : vue composée (pays + villes + zones + quartiers avec compteurs). |
-| `createCountry` | `POST /api/v1/countries` | ✅ | Existe. |
-| `createCity` | `POST /api/v1/cities` | ✅ | Existe. Doit aussi créer les 3 catégories A/B/C pour la ville. |
-| `setCityActive` | `PATCH /api/v1/cities/:id` | ✅ | Via l'update. |
-| `saveNeighborhood` | `POST/PATCH /api/v1/neighborhoods` | ✅ | Existe. |
-| `deleteNeighborhood` | `DELETE /api/v1/neighborhoods/:id` | ✅ | Existe. Vérifier qu'aucun POS n'utilise ce quartier. |
+| `getGeography` | `GET /api/v1/admin/geography` | ✅ INTÉGRÉ | Vue composée pays + villes + zones + quartiers. |
+| `createCountry` | `POST /api/v1/countries` | ✅ INTÉGRÉ | |
+| `updateCountry` | `PATCH /api/v1/countries/:id` | ✅ INTÉGRÉ | |
+| `deleteCountry` | `DELETE /api/v1/countries/:id` | ✅ INTÉGRÉ | Avec Sheet de confirmation. |
+| `createCity` | `POST /api/v1/cities` | ✅ INTÉGRÉ | |
+| `updateCity` | `PATCH /api/v1/cities/:id` | ✅ INTÉGRÉ | |
+| `deleteCity` | `DELETE /api/v1/cities/:id` | ✅ INTÉGRÉ | Avec Sheet de confirmation. |
+| `setCityActive` | `PATCH /api/v1/cities/:id` | ✅ INTÉGRÉ | Via l'update. |
+| `saveNeighborhood` | `POST/PATCH /api/v1/neighborhoods` | ✅ INTÉGRÉ | |
+| `deleteNeighborhood` | `DELETE /api/v1/neighborhoods/:id` | ✅ INTÉGRÉ | Sheet de confirmation (plus de `confirm()` natif). |
 
 ---
 
@@ -460,12 +474,12 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `listUsers` | `GET /api/v1/admin/users` | ❌ | **Créer un `UsersAdminController`** : liste avec `phone` (masqué), `role`, `scope`, `lastSeen`, `blocked`, `totp`. |
-| `createUser` | `POST /api/v1/admin/users` | ❌ | **Créer** : un compte sans mot de passe (sera défini à la première connexion). |
-| `updateUser` | `PATCH /api/v1/admin/users/:id` | ❌ | **Créer** : modifier fullName, phone, email, role. |
-| `deleteUser` | `DELETE /api/v1/admin/users/:id` | ❌ | **Créer** : soft-delete. |
-| `setUserBlocked` | `PATCH /api/v1/admin/users/:id/block` | ❌ | **Créer**. |
-| `setUserRoles` | `PATCH /api/v1/admin/users/:id/role` | ❌ | **Créer** (SUPER_ADMIN only). |
+| `listUsers` | `GET /api/v1/admin/users` | ✅ INTÉGRÉ | Liste avec phone, role, scope, lastSeen, blocked. |
+| `createUser` | `POST /api/v1/admin/users` | ✅ INTÉGRÉ | |
+| `updateUser` | `PATCH /api/v1/admin/users/:id` | ✅ INTÉGRÉ | |
+| `deleteUser` | `DELETE /api/v1/admin/users/:id` | ✅ INTÉGRÉ | Super-admin requis pour supprimer un super-admin. |
+| `setUserBlocked` | `PATCH /api/v1/admin/users/:id/block` | ✅ INTÉGRÉ | |
+| `setUserRole` | `PATCH /api/v1/admin/users/:id/role` | ✅ INTÉGRÉ | Un seul rôle par personne. |
 
 ---
 
@@ -475,8 +489,8 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getRolePermissions` | `GET /api/v1/role-permissions` | ✅ | Existe. **Adapter** le format : le frontend attend `{ 'pos.read.public': ['CLIENT', 'VENDOR', …] }` (permission → rôles qui l'ont). |
-| `setRolePermission` | `POST/DELETE /api/v1/role-permissions` | ✅ | Existe. |
+| `getRolePermissions` | `GET /api/v1/role-permissions` | ✅ INTÉGRÉ | Liste plate `{role, permission, granted}[]` transformée en `Record<Permission, Role[]>` (fusion avec `DEFAULT_PERMISSIONS`). |
+| `setRolePermission` | `POST /api/v1/role-permissions` | ✅ INTÉGRÉ | Envoie `{role, permission, granted}`. SUPER_ADMIN only. |
 
 ---
 
@@ -523,6 +537,21 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 | `getSettings` | `GET /api/v1/settings` | ✅ | Existe. **Adapter** : retourner un objet fusionné au lieu de lignes clé/valeur. |
 | `saveSettings` | `PATCH /api/v1/settings` | ✅ | Existe. Accepter un objet et éclater en lignes clé/valeur. |
 
+#### Activation des abonnements (bouton « Activer les abonnements » sur le dashboard)
+
+Le bouton déclenche le passage du mode **lancement gratuit** au mode **abonnements actifs**. Concrètement :
+- Tous les vendeurs dont l'ancienneté (date de publication du 1er POS) ≥ seuil choisi (`minVendorAgeDays` : 15/30/60 j) deviennent redevables.
+- Un préavis (`noticeDays` : 3/7/14 j) est envoyé avant la baisse de visibilité des POS non payés.
+- Le message d'annonce (`announceTemplate`) est envoyé à chaque vendeur concerné (WhatsApp ou e-mail selon `vendorChannel`).
+
+| Endpoint nécessaire | Statut | Description |
+|---|---|---|
+| `POST /api/v1/subscriptions/activate` | ❌ | **Créer** : passe `subscriptionsEnabled = true` dans les settings, calcule les vendeurs éligibles (ancienneté ≥ seuil), crée un `subscription` par vendeur + un `vendor-notice` (préavis), envoie le message d'annonce. SUPER_ADMIN only. |
+| `GET /api/v1/subscriptions/preview` | ❌ | **Créer** : retourne le nombre de vendeurs qui seraient touchés avec le seuil actuel (pour afficher un récap avant activation). |
+| `POST /api/v1/vendor-notices` | ❌ | **Créer** : envoi de notifications individuelles aux vendeurs (WhatsApp Business API ou e-mail). |
+| `GET /api/v1/subscriptions` | ❌ | **Créer** : liste des abonnements (vendeur, statut, date échéance, paiement). |
+| `PATCH /api/v1/subscriptions/:id` | ❌ | **Créer** : modifier un abonnement (prolonger, suspendre). |
+
 ---
 
 ### 4.15 — `/dashboard/more` (Plus)
@@ -543,8 +572,8 @@ Le super-admin a toutes les permissions de l'admin, plus :
 
 | Fonction | Endpoint | Statut | Restriction |
 |---|---|---|---|
-| `setUserRoles` | `PATCH /api/v1/admin/users/:id/role` | ❌ | `SUPER_ADMIN` only (permission `role.assign`). |
-| `setRolePermission` | `POST /api/v1/role-permissions` | ✅ | `SUPER_ADMIN` only (permission `permission.manage`). |
+| `setUserRole` | `PATCH /api/v1/admin/users/:id/role` | ✅ INTÉGRÉ | `SUPER_ADMIN` only (permission `role.assign`). |
+| `setRolePermission` | `POST /api/v1/role-permissions` | ✅ INTÉGRÉ | `SUPER_ADMIN` only (permission `permission.manage`). |
 | `saveSettings` | `PATCH /api/v1/settings` | ✅ | `SUPER_ADMIN` only (permission `settings.manage`). |
 | Soft-delete / restore POS | `DELETE/PATCH /api/v1/points-of-sale/:id` | ✅ | Déjà restreint dans le contrôleur. |
 
@@ -611,7 +640,7 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 | 34 | `GET /admin/pos` (enrichi) | 🔧 adapter |
 | 35 | `GET /points-of-sale/:id/sheet` | ❌ créer |
 | 36 | `POST /points-of-sale/:id/moderate` | ❌ créer |
-| 37 | `GET /admin/vendors` (enrichi) | 🔧 adapter |
+| 37 | `GET /vendors` + `GET /points-of-sale` | ✅ INTÉGRÉ |
 | 38 | `GET /admin/geography` | ❌ créer |
 | 39 | `GET /admin/users` | ❌ créer |
 | 40 | `POST /admin/users` | ❌ créer |

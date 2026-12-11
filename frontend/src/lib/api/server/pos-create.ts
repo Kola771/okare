@@ -1,21 +1,18 @@
 /**
- * Création d'un point de vente — POST /vendors (équipe) + POST /pos (12.1). Publié immédiatement, sans validation.
- * Règles : zone calculée depuis la position (POS_OUTSIDE_ZONES), Particulier = un seul point (409 PARTICULIER_SINGLE_POS),
- * consentement obligatoire, doublon possible = simple avertissement.
+ * Création d'un point de vente — POST /points-of-sale (API NestJS).
+ * Publie immédiatement. Photos uploadées via POST /media/upload/POS/:id.
  */
 import 'server-only';
-import { storePhoto } from './admin-media';
-import { db } from '@/mocks';
 import { slugify } from '@/shared/format';
 import type { PosType } from '@/shared/enums';
 import type { OpeningHours } from '@/shared/types';
 import { ApiError, ERR } from '../errors';
-import { audit } from './mock/manage';
-import { newId, persist, requireUser, simulate } from './mock/runtime';
+import { api, apiUpload, loadSession } from './http';
+import { db } from '@/mocks';
 import { distanceM } from './mock/views';
+import { simulate } from './mock/runtime';
 
 export interface NewPosInput {
-  /** Vendeur existant (équipe) ; sinon le vendeur du compte, créé au besoin. */
   vendorId?: string;
   contactName: string;
   contactPhone: string;
@@ -33,77 +30,111 @@ export interface NewPosInput {
   delivers: boolean;
   acceptsMomo: boolean;
   consent: boolean;
-  /** Photo de l'entrée (facultative), compressée sur l'appareil. */
   facadePhoto?: string | null;
-  /** Autres photos (intérieur, plats…), 5 au plus. */
   otherPhotos?: string[];
-  /** Créé depuis le dashboard (accès libre en phase 1 ; en phase 2, déduit du rôle du compte). */
   byTeam?: boolean;
+  zoneId?: string;
+  neighborhoodId?: string | null;
 }
 
-function zoneAt(lat: number, lng: number) {
-  return db.zones.find((z) => {
-    const ring = z.boundary?.[0][0];
-    if (!ring) return false;
-    const xs = ring.map((p) => p[0]);
-    const ys = ring.map((p) => p[1]);
-    return lng >= Math.min(...xs) && lng <= Math.max(...xs) && lat >= Math.min(...ys) && lat <= Math.max(...ys);
-  });
+interface ZoneRow { id: string; name: string; code: string; boundaryGeoJson: Record<string, unknown> | null }
+
+function pointInPolygon(lat: number, lng: number, ring: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const lngi = ring[i][0], lati = ring[i][1];
+    const lngj = ring[j][0], latj = ring[j][1];
+    if ((lati > lat) !== (latj > lat) && lng < ((lngj - lngi) * (lat - lati)) / (latj - lati) + lngi) {
+      inside = !inside;
+    }
+  }
+  return inside;
 }
 
-/** Points proches (< 50 m) au nom proche ou au même WhatsApp : « Ce point existe peut-être déjà ». */
+function findZone(zones: ZoneRow[], lat: number, lng: number): ZoneRow | undefined {
+  for (const z of zones) {
+    const geo = z.boundaryGeoJson;
+    if (!geo) continue;
+    const coords = (geo as { coordinates?: number[][][][] }).coordinates?.[0]?.[0];
+    if (!coords?.length) continue;
+    if (pointInPolygon(lat, lng, coords)) return z;
+  }
+  let best: ZoneRow | undefined;
+  let bestDist = Infinity;
+  for (const z of zones) {
+    const geo = z.boundaryGeoJson;
+    if (!geo) continue;
+    const coords = (geo as { coordinates?: number[][][][] }).coordinates?.[0]?.[0];
+    if (!coords?.length) continue;
+    const cx = coords.reduce((s, p) => s + p[0], 0) / coords.length;
+    const cy = coords.reduce((s, p) => s + p[1], 0) / coords.length;
+    const d = (lng - cx) ** 2 + (lat - cy) ** 2;
+    if (d < bestDist) { bestDist = d; best = z; }
+  }
+  return best ?? zones[0];
+}
+
+function generateQr(): string {
+  const a = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+  return Array.from({ length: 6 }, () => a[Math.floor(Math.random() * a.length)]).join('');
+}
+
+/** Points proches (< 50 m) au nom proche ou au même WhatsApp. */
 export function checkDuplicates(input: { name: string; lat: number; lng: number; whatsappPhone: string }): Promise<string[]> {
   return simulate(() => db.pointsOfSale.filter((p) => !p.deletedAt && (p.whatsappPhone === input.whatsappPhone
     || (distanceM(p.location, input) < 50 && slugify(p.name).includes(slugify(input.name).slice(0, 6))))).map((p) => p.name));
 }
 
-export function createPos(input: NewPosInput): Promise<{ id: string; slug: string }> {
-  return simulate(() => {
-    const user = requireUser();
-    if (!input.consent) throw new ApiError(ERR.VALIDATION, 'Coche l’accord du vendeur pour publier.', 400, { consent: 'Obligatoire.' });
-    if (input.name.trim().length < 2) throw new ApiError(ERR.VALIDATION, 'Nom du point de vente trop court.', 400, { name: '2 caractères au moins.' });
-    const zone = zoneAt(input.lat, input.lng);
-    if (!zone) throw new ApiError('POS_OUTSIDE_ZONES', 'Cette position est hors des zones couvertes par OKARE.', 400);
-    const now = new Date().toISOString();
-    let vendor = input.vendorId ? db.vendors.find((v) => v.id === input.vendorId) : db.vendors.find((v) => v.userId === user.id);
-    if (!vendor) {
-      vendor = { id: newId(), displayName: input.name.trim(), contactName: input.contactName || null, contactPhone: input.contactPhone,
-        email: null, userId: user.roles.some((r) => r === 'FIELD_AGENT' || r === 'ADMIN' || r === 'SUPER_ADMIN') ? null : user.id,
-        followedById: null, notes: null, mainPosId: null, mainPosComputedAt: null, firstPublishedAt: null, subscriptionNoticeAt: null,
-        subscriptionRequiredFrom: null, createdById: user.id, createdAt: now, updatedAt: now, deletedAt: null };
-      db.vendors.push(vendor);
-    }
-    const existing = db.pointsOfSale.filter((p) => p.vendorId === vendor!.id && !p.deletedAt);
-    if (existing.length && (input.type === 'PARTICULIER' || existing.some((p) => p.type === 'PARTICULIER'))) {
-      throw new ApiError('PARTICULIER_SINGLE_POS', 'Un vendeur Particulier n’a qu’un seul point de vente.', 409);
-    }
-    let slug = slugify(input.name);
-    if (db.pointsOfSale.some((p) => p.slug === slug)) slug = `${slug}-${zone.code.toLowerCase().replace('_', '-')}`;
-    const id = newId();
-    const alphabet = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
-    const qr = Array.from({ length: 6 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join('');
-    const angle = Math.random() * 2 * Math.PI;
-    db.pointsOfSale.push({
-      id, vendorId: vendor.id, slug, name: input.name.trim(), description: null, type: input.type, status: 'PUBLISHED', version: 1, qrCode: qr,
-      zoneId: zone.id, neighborhoodId: db.neighborhoods.find((n) => n.zoneId === zone.id)?.id ?? null,
-      location: { lat: input.lat, lng: input.lng }, locationAccuracyM: input.accuracyM ?? null, hasPublicPlace: input.hasPublicPlace,
-      publicPoint: input.hasPublicPlace ? null : { lat: input.lat + 0.003 * Math.sin(angle), lng: input.lng + 0.003 * Math.cos(angle) },
-      landmark: input.landmark || null, whatsappPhone: input.whatsappPhone, whatsappVerifiedAt: null, callPhone: null,
-      openingHours: input.openingHours, hoursConfirmedAt: now, holidayPolicy: 'UNKNOWN', servesOnSite: input.servesOnSite,
-      servesTakeaway: input.servesTakeaway, delivers: input.delivers, deliveryZoneIds: [], acceptsCash: true, acceptsMomo: input.acceptsMomo,
-      coverMediaId: null, vendorOffer: null, identityCheckedAt: null, kitchenVisitedAt: null, consentAt: now, consentById: user.id,
-      publishedAt: now, pricesCheckedAt: now, responseRate: null, ratingAvg: null, ratingCount: 0, createdById: user.id, updatedById: null,
-      createdAt: now, updatedAt: now, deletedAt: null,
-    });
-    // Photos facultatives : envoyées par l'équipe → publiées ; par le vendeur → relues avant publication.
-    const trusted = !!input.byTeam || user.roles.some((r) => r === 'FIELD_AGENT' || r === 'ADMIN' || r === 'SUPER_ADMIN');
-    if (input.facadePhoto) storePhoto(id, 'FACADE', input.facadePhoto, `facade-${slug}.jpg`, user.id, trusted);
-    (input.otherPhotos ?? []).slice(0, 5).forEach((p, i) => storePhoto(id, 'OTHER', p, `${slug}-${i + 1}.jpg`, user.id, trusted));
-    vendor.firstPublishedAt ??= now;
-    vendor.mainPosId ??= id;
-    if (vendor.userId === user.id && !user.roles.includes('VENDOR')) user.roles = [...user.roles, 'VENDOR'];
-    audit(user, 'pos.create', 'PointOfSale', id, null, { name: input.name, zone: zone.name });
-    persist();
-    return { id, slug };
+interface PosCreated { id: string; slug: string; warnings?: string[] }
+
+export async function createPos(input: NewPosInput): Promise<PosCreated> {
+  const me = await loadSession();
+  if (!me) throw new ApiError(ERR.UNAUTHENTICATED, 'Connecte-toi pour continuer.', 401);
+  if (!input.consent) throw new ApiError(ERR.VALIDATION, "Coche l'accord du vendeur pour publier.", 400, { consent: 'Obligatoire.' });
+  if (input.name.trim().length < 2) throw new ApiError(ERR.VALIDATION, 'Nom trop court.', 400, { name: '2 caractères au moins.' });
+  if (!input.vendorId) throw new ApiError(ERR.VALIDATION, 'Vendeur obligatoire.', 400);
+
+  const zones = await api<ZoneRow[]>('/zones', { query: { _t: Date.now() } });
+  const zone = (input.zoneId ? zones.find((z) => z.id === input.zoneId) : undefined) ?? findZone(zones, input.lat, input.lng);
+  if (!zone) throw new ApiError('POS_OUTSIDE_ZONES', "Aucune zone configurée. Crée une zone d'abord.", 400);
+
+  const slug = slugify(input.name);
+  const now = new Date().toISOString();
+
+  const pos = await api<PosCreated>('/points-of-sale', {
+    method: 'POST',
+    body: {
+      vendorId: input.vendorId,
+      slug,
+      name: input.name.trim(),
+      type: input.type,
+      qrCode: generateQr(),
+      zoneId: zone.id,
+      neighborhoodId: input.neighborhoodId ?? null,
+      locationLat: input.lat,
+      locationLng: input.lng,
+      locationAccuracyM: input.accuracyM ?? null,
+      hasPublicPlace: input.hasPublicPlace,
+      landmark: input.landmark || null,
+      whatsappPhone: input.whatsappPhone,
+      openingHours: input.openingHours,
+      servesOnSite: input.servesOnSite,
+      servesTakeaway: input.servesTakeaway,
+      delivers: input.delivers,
+      acceptsMomo: input.acceptsMomo,
+      acceptsCash: true,
+      consentAt: now,
+      consentById: me.id,
+    },
   });
+
+  const warnings: string[] = [];
+  if (input.facadePhoto) {
+    try { await apiUpload(`/media/upload/POS/${pos.id}`, input.facadePhoto, `facade-${slug}.jpg`); } catch (e) { console.error('[pos] facade upload', e); warnings.push('La photo de façade n\'a pas pu être envoyée.'); }
+  }
+  for (const [i, photo] of (input.otherPhotos ?? []).slice(0, 5).entries()) {
+    try { await apiUpload(`/media/upload/POS/${pos.id}`, photo, `${slug}-${i + 1}.jpg`); } catch (e) { console.error('[pos] photo upload', e); warnings.push(`La photo ${i + 1} n'a pas pu être envoyée.`); }
+  }
+
+  return { id: pos.id, slug: pos.slug ?? slug, warnings: warnings.length ? warnings : undefined };
 }

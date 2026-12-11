@@ -1,8 +1,5 @@
 'use client';
 
-import { useState } from 'react';
-import { errorMessage, loginWithGoogle } from '@/lib/api';
-
 function GoogleMark() {
   return (
     <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden>
@@ -14,28 +11,21 @@ function GoogleMark() {
   );
 }
 
-/** « Continuer avec Google » (OIDC en phase 2 ; simulé en phase 1). */
-export function GoogleButton({ onDone, onError }: { onDone: () => void; onError: (msg: string) => void }) {
-  const [busy, setBusy] = useState(false);
+/**
+ * « Continuer avec Google » : affiché mais non cliquable tant que l'OAuth Google n'est pas branché
+ * (GET /auth/google, phase 2). Aucune action au clic.
+ */
+export function GoogleButton() {
   return (
     <button
       type="button"
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        try {
-          await loginWithGoogle();
-          onDone();
-        } catch (e) {
-          onError(errorMessage(e));
-        } finally {
-          setBusy(false);
-        }
-      }}
-      className="flex min-h-[52px] items-center justify-center gap-2.5 rounded-[14px] border border-bordure-douce bg-surface text-[15px] font-semibold text-charbon disabled:opacity-60"
+      disabled
+      aria-disabled="true"
+      title="Bientôt disponible"
+      className="flex min-h-[52px] cursor-not-allowed items-center justify-center gap-2.5 rounded-[14px] border border-bordure-douce bg-surface text-[15px] font-semibold text-charbon opacity-60"
     >
       <GoogleMark />
-      {busy ? 'Connexion…' : 'Continuer avec Google'}
+      Continuer avec Google
     </button>
   );
 }

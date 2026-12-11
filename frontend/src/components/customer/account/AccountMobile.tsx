@@ -68,7 +68,7 @@ export function AccountMobile({ me }: { me: Me }) {
       </div>
       <div className={box}>
         <Row label="Mes derniers contacts" onClick={() => setSheet('contacts')} />{sep}
-        <Row label={me.roles.includes('VENDOR') ? 'Mon espace vendeur' : 'Je suis vendeur : relier mon compte'} href={me.roles.includes('VENDOR') ? '/seller' : '/account/claim'} />{sep}
+        <Row label={me.role === 'VENDOR' ? 'Mon espace vendeur' : 'Je suis vendeur : relier mon compte'} href={me.role === 'VENDOR' ? '/seller' : '/account/claim'} />{sep}
         <Row label="Aide · conditions · confidentialité" href="/account#aide" />
       </div>
       <div className="flex justify-between px-1">

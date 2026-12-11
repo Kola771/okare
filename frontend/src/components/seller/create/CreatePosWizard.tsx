@@ -23,10 +23,11 @@ const EMPTY: Draft = {
   servesOnSite: true, servesTakeaway: true, delivers: false, acceptsMomo: false, consent: false,
 };
 
-export function CreatePosWizard({ afterCreate, particulierLocked = false, title = 'Nouveau point de vente', back = ['Mes points de vente', '/seller/points'], byTeam = false }: {
+export function CreatePosWizard({ afterCreate, particulierLocked = false, title = 'Nouveau point de vente', back = ['Mes points de vente', '/seller/points'], byTeam = false, vendorId }: {
   afterCreate: (id: string) => string; particulierLocked?: boolean; title?: string; back?: [string, string];
   /** Création par l'équipe (dashboard) : photos publiées sans relecture. */
   byTeam?: boolean;
+  vendorId?: string;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -57,10 +58,11 @@ export function CreatePosWizard({ afterCreate, particulierLocked = false, title 
     if (step < 3) return setStep(step + 1);
     setBusy(true);
     try {
-      const { id } = await createPos({ ...d, byTeam, contactPhone: normalizePhone(d.contactPhone)!, whatsappPhone: normalizePhone(d.whatsappPhone)! });
+      const result = await createPos({ ...d, byTeam, vendorId, contactPhone: normalizePhone(d.contactPhone)!, whatsappPhone: normalizePhone(d.whatsappPhone)! });
       localStorage.removeItem(KEY);
-      toast('Point de vente publié !', 'success');
-      router.push(afterCreate(id));
+      if (result.warnings?.length) toast(`Point publié, mais : ${result.warnings.join(' ')}`, 'info');
+      else toast('Point de vente publié !', 'success');
+      router.push(afterCreate(result.id));
     } catch (err) {
       if (isApiError(err) && err.details) setErrors(err.details as Record<string, string>);
       toast(errorMessage(err), 'error');

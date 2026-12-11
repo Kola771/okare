@@ -74,4 +74,3 @@ export type MockDb = typeof db;
 /** Données d'affichage annexes (pas des tables). */
 export const mockExtras = { zoneCenters: ZONE_CENTERS, reviewAuthors: REVIEW_AUTHORS };
 
-export { DEMO_PASSWORD } from './users';

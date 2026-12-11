@@ -16,6 +16,7 @@ export function CoverPhotoCard({ posId, byTeam = false }: { posId: string; byTea
   const change = async (dataUrl: string | null, name?: string) => {
     try {
       if (dataUrl) {
+        if (cover.data?.src) await removePosCover(posId);
         const r = await addPosPhoto(posId, 'FACADE', dataUrl, name, byTeam);
         toast(r.review ? 'Photo envoyée : visible après relecture par l’équipe' : 'Photo de l’entrée enregistrée', 'success');
       } else {

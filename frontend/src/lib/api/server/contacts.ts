@@ -44,7 +44,7 @@ export async function createContact(input: ContactInput): Promise<ContactResult>
     const vendor = db.vendors.find((v) => v.id === pos.vendorId)!;
     const recent = db.contacts.find((c) => c.userId === user.id && c.posId === pos.id && c.channel === channel
       && now.getTime() - new Date(c.createdAt).getTime() < BUSINESS_RULES.contact.dedupeMinutes * MIN);
-    const notCountedReason = isTeam(user.roles) ? 'TEAM' : vendor.userId === user.id ? 'OWN_POS' : recent ? 'DUPLICATE' : null;
+    const notCountedReason = isTeam(user.role) ? 'TEAM' : vendor.userId === user.id ? 'OWN_POS' : recent ? 'DUPLICATE' : null;
 
     const id = newId();
     const card = dish ? dishCard(dish, now) : null;

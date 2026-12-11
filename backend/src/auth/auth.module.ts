@@ -4,6 +4,8 @@ import { PassportModule } from '@nestjs/passport';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtStrategy } from './jwt.strategy';
+import { AuthController } from './auth.controller';
+import { AuthService } from './auth.service';
 import { RolesGuard } from './guards/roles.guard';
 import { PermissionsGuard } from './guards/permissions.guard';
 import { Session } from '@/entities/session.entity';
@@ -23,7 +25,8 @@ import { RolePermission } from '@/entities/role-permission.entity';
     }),
     TypeOrmModule.forFeature([Session, User, RolePermission]),
   ],
-  providers: [JwtStrategy, RolesGuard, PermissionsGuard],
+  controllers: [AuthController],
+  providers: [AuthService, JwtStrategy, RolesGuard, PermissionsGuard],
   exports: [JwtModule, PassportModule, RolesGuard, PermissionsGuard],
 })
 export class AuthModule {}

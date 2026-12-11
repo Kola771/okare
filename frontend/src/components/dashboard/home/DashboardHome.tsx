@@ -55,6 +55,13 @@ export function DashboardHome({ d, geo }: { d: AdminDashboard; geo: Geography })
         </Panel>
         <Panel title="Plats les plus demandés"><HBars unit="contacts" rows={d.topDishes.map((t) => ({ label: t.name, value: t.contacts }))} /></Panel>
       </div>
+      <div className="flex items-center justify-between gap-4 rounded-2xl border border-trait bg-surface px-5 py-4">
+        <div className="min-w-0">
+          <span className="text-sm font-bold">Abonnements des vendeurs</span>
+          <span className="ml-2 inline-block"><Pill>Désactivés · lancement gratuit</Pill></span>
+        </div>
+        <Link href="/dashboard/settings" className={btn.secondary}>Activer les abonnements</Link>
+      </div>
       <Panel title="Activité récente" actions={<Link href="/dashboard/audit" className="text-sm font-semibold">Journal d’audit</Link>}>
         <ul className="m-0 flex list-none flex-col gap-3 p-0">{d.activity.map((a) => (
           <li key={a.id} className="flex gap-2.5 text-sm"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-piment-pale text-xs font-bold text-piment-ink">{a.who[0]}</span>

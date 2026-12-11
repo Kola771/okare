@@ -62,6 +62,7 @@ export interface MenuDish {
   isSpecial: boolean;
   isSoldOut: boolean;
   illustrationKey: string | null;
+  photoUrl: string | null;
   specialYesterday: boolean;
 }
 

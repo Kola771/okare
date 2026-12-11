@@ -27,16 +27,16 @@ describe('getVisibilityClass (11.0 f)', () => {
 
 describe('permissions (5.2, 5.3)', () => {
   it('un client ne gère pas de plat ; un vendeur oui', () => {
-    expect(hasPermission(['CLIENT'], 'dish.manage')).toBe(false);
-    expect(hasPermission(['VENDOR'], 'dish.manage')).toBe(true);
+    expect(hasPermission('CLIENT', 'dish.manage')).toBe(false);
+    expect(hasPermission('VENDOR', 'dish.manage')).toBe(true);
   });
   it('agent : seulement ses zones (une ou plusieurs)', () => {
-    const agent = { id: 'a', roles: ['FIELD_AGENT' as const], agentZoneIds: ['z1', 'z2'] };
+    const agent = { id: 'a', role: 'FIELD_AGENT' as const, agentZoneIds: ['z1', 'z2'] };
     expect(canOnPos(agent, { zoneId: 'z2', vendorUserId: null }, 'dish.manage')).toBe(true);
     expect(canOnPos(agent, { zoneId: 'z3', vendorUserId: null }, 'dish.manage')).toBe(false);
   });
   it('vendeur : seulement ses points', () => {
-    const v = { id: 'u1', roles: ['VENDOR' as const], agentZoneIds: [] };
+    const v = { id: 'u1', role: 'VENDOR' as const, agentZoneIds: [] };
     expect(canOnPos(v, { zoneId: 'z1', vendorUserId: 'u1' }, 'pos.update')).toBe(true);
     expect(canOnPos(v, { zoneId: 'z1', vendorUserId: 'u2' }, 'pos.update')).toBe(false);
   });
