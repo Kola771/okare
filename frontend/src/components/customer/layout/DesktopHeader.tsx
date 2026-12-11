@@ -5,7 +5,7 @@
  * puis l'icône de connexion (visiteur) ou l'avatar. Le 3e lien dépend du rôle du compte (venu du backend) :
  * vendeur → espace vendeur, équipe → dashboard, client ou visiteur → « Tu vends à manger ? ».
  */
-import { LayoutDashboard, LogIn, Search, Store } from 'lucide-react';
+import { CircleUserRound, LayoutDashboard, Search, Store } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -72,7 +72,7 @@ export function DesktopHeader() {
       ) : (
         <Link href="/login" aria-label="Se connecter" title="Se connecter"
           className="flex h-11 w-11 items-center justify-center rounded-full bg-inverse text-on-inverse no-underline hover:text-on-inverse">
-          <LogIn size={20} />
+          <CircleUserRound size={22} />
         </Link>
       )}
     </header>

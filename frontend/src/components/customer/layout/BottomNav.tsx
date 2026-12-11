@@ -4,7 +4,7 @@
  * Navigation basse mobile à 4 onglets (< 1024 px) : Accueil, Carte, Favoris, puis un onglet qui dépend du compte
  * (rôle venu du backend) : visiteur → Connexion, client → Compte, vendeur → Espace vendeur, équipe → Dashboard.
  */
-import { Heart, Home, LayoutDashboard, LogIn, Map, Store, User, type LucideIcon } from 'lucide-react';
+import { CircleUserRound, Heart, Home, LayoutDashboard, Map, Store, User, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSession } from '@/components/providers/SessionProvider';
@@ -20,7 +20,7 @@ const TABS: Tab[] = [
 ];
 
 function accountTab(me: Me | null): Tab {
-  if (!me) return { href: '/login', label: 'Connexion', Icon: LogIn };
+  if (!me) return { href: '/login', label: 'Connexion', Icon: CircleUserRound };
   if (me.role === 'VENDOR') return { href: '/seller', label: 'Mon espace', Icon: Store };
   if (isTeam(me.role)) return { href: '/dashboard', label: 'Dashboard', Icon: LayoutDashboard };
   return { href: '/account', label: 'Compte', Icon: User };
