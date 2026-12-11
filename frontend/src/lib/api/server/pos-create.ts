@@ -24,6 +24,7 @@ export interface NewPosInput {
   landmark: string;
   hasPublicPlace: boolean;
   whatsappPhone: string;
+  callPhone?: string | null;
   openingHours: OpeningHours;
   servesOnSite: boolean;
   servesTakeaway: boolean;
@@ -117,6 +118,7 @@ export async function createPos(input: NewPosInput): Promise<PosCreated> {
       hasPublicPlace: input.hasPublicPlace,
       landmark: input.landmark || null,
       whatsappPhone: input.whatsappPhone,
+      callPhone: input.callPhone || null,
       openingHours: input.openingHours,
       servesOnSite: input.servesOnSite,
       servesTakeaway: input.servesTakeaway,

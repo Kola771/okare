@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Param, Body, Query, UseGuards } from '@nestjs/common';
 import { UsersAdminService } from './users-admin.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -27,8 +27,8 @@ export class UsersAdminController {
 
   @Get()
   @Roles(Role.ADMIN, Role.SUPER_ADMIN)
-  findAll(@CurrentUser() caller: User) {
-    return this.service.findAll(caller);
+  findAll(@CurrentUser() caller: User, @Query('q') q?: string) {
+    return this.service.findAll(caller, q);
   }
 
   @Post()

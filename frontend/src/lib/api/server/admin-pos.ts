@@ -3,7 +3,6 @@
  * GET /points-of-sale · GET /vendors.
  */
 import 'server-only';
-import { db } from '@/mocks';
 import type { PosStatus, PosType } from '@/shared/enums';
 import type { OpeningHours } from '@/shared/types';
 import { getOpenStatus } from '@/shared/open-status';
@@ -14,12 +13,13 @@ import { assertPos, audit } from './mock/manage';
 import { persist, simulate } from './mock/runtime';
 import type { TeamFilter } from '@/shared/team-filter';
 
-export type PosFilter = 'all' | 'pending' | 'prices' | 'lowResponse' | 'suspended' | 'inactive' | 'potential';
+export type PosFilter = 'all' | 'pending' | 'prices' | 'lowResponse' | 'suspended' | 'archived' | 'deleted' | 'inactive' | 'potential';
 
 export interface AdminPosRow extends ManagedPos {
   vendorName: string;
   vendorId: string;
-  pricesStaleDays: number | null;
+  pricesStaleDays: number;
+  deletedAt: string | null;
 }
 
 export interface FullPosApi {
@@ -33,6 +33,8 @@ export interface FullPosApi {
   openingHours: OpeningHours; holidayPolicy: 'OPEN' | 'CLOSED' | 'UNKNOWN';
   pricesCheckedAt: string | null; hoursConfirmedAt: string | null;
   responseRate: number | null; ratingAvg: number | null; ratingCount: number;
+  createdAt: string;
+  deletedAt: string | null;
   vendorId: string;
   vendor: { id: string; displayName: string; contactName: string | null; contactPhone: string; userId: string | null; mainPosId: string | null } | null;
   zone: { id: string; name: string; cityId: string; city?: { id: string; countryId: string } | null; category: { code: string } | null } | null;
@@ -54,9 +56,9 @@ export function mapToManagedPos(p: FullPosApi): ManagedPos {
   };
 }
 
-function staleDays(d: string | null): number | null {
-  if (!d) return null;
-  return Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 86_400_000));
+function staleDays(checked: string | null, created: string): number {
+  const ref = checked ?? created;
+  return Math.max(0, Math.floor((Date.now() - new Date(ref).getTime()) / 86_400_000));
 }
 
 function matchesGeo(p: FullPosApi, f: TeamFilter): boolean {
@@ -68,20 +70,23 @@ function matchesGeo(p: FullPosApi, f: TeamFilter): boolean {
 }
 
 export async function listTeamPos(filter: PosFilter = 'all', _zoneId?: string, _type?: PosType, f: TeamFilter = {}): Promise<AdminPosRow[]> {
-  const all = await api<FullPosApi[]>('/points-of-sale', { query: { _t: Date.now() } });
+  const all = await api<FullPosApi[]>('/points-of-sale', { query: { _t: Date.now(), includeDeleted: '1' } });
   const rows: AdminPosRow[] = all.filter((p) => matchesGeo(p, f)).map((p) => ({
     ...mapToManagedPos(p),
     vendorId: p.vendorId,
     vendorName: p.vendor?.contactName ?? p.vendor?.displayName ?? '',
-    pricesStaleDays: staleDays(p.pricesCheckedAt),
+    pricesStaleDays: staleDays(p.pricesCheckedAt, p.createdAt),
+    deletedAt: p.deletedAt,
   }));
   return rows.filter((r) => {
-    if (filter === 'pending') return r.status === 'PENDING';
-    if (filter === 'suspended') return r.status === 'SUSPENDED';
-    if (filter === 'prices') return (r.pricesStaleDays ?? 99) >= 7;
-    if (filter === 'lowResponse') return r.responseRate != null && r.responseRate < 0.5;
-    if (filter === 'inactive') return (r.pricesStaleDays ?? 99) > 45 && r.contacts7d === 0;
-    if (filter === 'potential') return r.contacts7d >= 5;
+    if (filter === 'pending') return r.status === 'PENDING' && !r.deletedAt;
+    if (filter === 'suspended') return r.status === 'SUSPENDED' && !r.deletedAt;
+    if (filter === 'archived') return r.status === 'ARCHIVED' && !r.deletedAt;
+    if (filter === 'deleted') return !!r.deletedAt;
+    if (filter === 'prices') return r.pricesStaleDays >= 7 && !r.deletedAt;
+    if (filter === 'lowResponse') return r.responseRate != null && r.responseRate < 0.5 && !r.deletedAt;
+    if (filter === 'inactive') return r.pricesStaleDays > 45 && r.contacts7d === 0 && !r.deletedAt;
+    if (filter === 'potential') return r.contacts7d >= 5 && !r.deletedAt;
     return true;
   });
 }
@@ -171,12 +176,9 @@ export async function getVendorPos(vendorId: string): Promise<VendorPosRow[]> {
 }
 
 /** Historique d'un point de vente (journal d'audit filtré) — onglet « Historique » de DB3. */
-export function getPosHistory(posId: string): Promise<{ id: string; at: string; who: string; action: string }[]> {
-  return simulate(() => {
-    const pos = db.pointsOfSale.find((p) => p.id === posId && !p.deletedAt);
-    if (!pos) return [];
-    const dishIds = db.dishes.filter((d) => d.posId === pos.id).map((d) => d.id);
-    return db.auditLogs.filter((a) => a.entityId === pos.id || dishIds.includes(a.entityId)).map((a) => ({
-      id: a.id, at: a.createdAt, action: a.action, who: a.actorId ? db.users.find((u) => u.id === a.actorId)?.fullName ?? 'Equipe' : 'Systeme' }));
-  });
+interface PosHistoryApiRow { id: string; at: string; who: string; role: string; action: string; entityType: string; entityId: string; detail: string }
+
+export async function getPosHistory(posId: string): Promise<{ id: string; at: string; who: string; action: string; detail: string }[]> {
+  const rows = await api<PosHistoryApiRow[]>(`/audit-logs/entity/PointOfSale/${posId}`, { query: { _t: Date.now() } });
+  return rows.map((r) => ({ id: r.id, at: r.at, who: r.who, action: r.action, detail: r.detail }));
 }

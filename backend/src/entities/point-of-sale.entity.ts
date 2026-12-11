@@ -9,7 +9,7 @@ import {
   DeleteDateColumn,
   Index,
 } from 'typeorm';
-import { DB_UUID_COL, DB_JSON, isPostgres } from '../common/db-types';
+import { DB_UUID_COL, DB_JSON, DB_UUID_ARRAY, isPostgres } from '../common/db-types';
 import { Vendor } from './vendor.entity';
 import { Zone } from './zone.entity';
 
@@ -133,7 +133,7 @@ export class PointOfSale {
   @Column({ type: 'boolean', default: false })
   delivers!: boolean;
 
-  @Column({ type: DB_JSON, default: '[]' })
+  @Column({ ...DB_UUID_ARRAY, default: isPostgres ? '{}' : '[]' })
   deliveryZoneIds!: string[];
 
   @Column({ type: 'boolean', default: true })

@@ -30,6 +30,7 @@ export const addPosPhoto = call('addPosPhoto');
 export const answerFollowUp = call('answerFollowUp');
 export const assignMedia = call('assignMedia');
 export const checkDuplicates = call('checkDuplicates');
+export const dashboardSearch = call('dashboardSearch');
 export const claimWithCode = call('claimWithCode');
 export const createCity = call('createCity');
 export const createClaimCode = call('createClaimCode');

@@ -5,9 +5,10 @@ import { MediaService } from './media.service';
 import { StorageService } from './storage.service';
 import { AuthModule } from '@/auth/auth.module';
 import { Media } from '@/entities/media.entity';
+import { AuditLog } from '@/entities/audit-log.entity';
 
 @Module({
-  imports: [AuthModule, TypeOrmModule.forFeature([Media])],
+  imports: [AuthModule, TypeOrmModule.forFeature([Media, AuditLog])],
   controllers: [MediaController],
   providers: [MediaService, StorageService],
   exports: [MediaService, StorageService],

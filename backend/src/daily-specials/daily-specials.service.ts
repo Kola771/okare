@@ -8,16 +8,11 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DailySpecial } from '@/entities/daily-special.entity';
+import { AuditLog } from '@/entities/audit-log.entity';
+import { User } from '@/entities/user.entity';
 import { CreateDailySpecialDto } from './dto/create-daily-special.dto';
 import { UpdateDailySpecialDto } from './dto/update-daily-special.dto';
 
-/**
- * Service CRUD pour la table "daily_specials" (plats du jour).
- *
- * - Un plat du jour lie un plat à une date pour un POS ; unicité (posId, dishId, businessDate).
- * - Pas de soft delete : les plats du jour sont supprimés physiquement.
- * - Compatible PostgreSQL et MySQL via TypeORM.
- */
 @Injectable()
 export class DailySpecialsService {
   private readonly logger = new Logger(DailySpecialsService.name);
@@ -25,9 +20,10 @@ export class DailySpecialsService {
   constructor(
     @InjectRepository(DailySpecial)
     private readonly repo: Repository<DailySpecial>,
+    @InjectRepository(AuditLog)
+    private readonly auditRepo: Repository<AuditLog>,
   ) {}
 
-  /** Retourne tous les plats du jour d'un POS, les plus récents en premier. */
   async findByPos(posId: string): Promise<DailySpecial[]> {
     try {
       return await this.repo.find({
@@ -41,7 +37,6 @@ export class DailySpecialsService {
     }
   }
 
-  /** Retourne les plats du jour d'un POS pour une date donnée. */
   async findByDate(posId: string, businessDate: string): Promise<DailySpecial[]> {
     try {
       return await this.repo.find({
@@ -54,7 +49,6 @@ export class DailySpecialsService {
     }
   }
 
-  /** Retourne un plat du jour par son UUID. */
   async findOne(id: string): Promise<DailySpecial> {
     try {
       const special = await this.repo.findOne({
@@ -70,8 +64,7 @@ export class DailySpecialsService {
     }
   }
 
-  /** Crée un plat du jour. Vérifie qu'il n'est pas déjà programmé pour cette date. */
-  async create(dto: CreateDailySpecialDto, userId: string): Promise<DailySpecial> {
+  async create(dto: CreateDailySpecialDto, caller: User): Promise<DailySpecial> {
     try {
       const existing = await this.repo.findOne({
         where: { posId: dto.posId, dishId: dto.dishId, businessDate: dto.businessDate },
@@ -81,8 +74,10 @@ export class DailySpecialsService {
         throw new ConflictException('Ce plat est déjà programmé pour cette date.');
       }
 
-      const special = this.repo.create({ ...dto, createdById: userId });
-      return await this.repo.save(special);
+      const special = this.repo.create({ ...dto, createdById: caller.id });
+      const saved = await this.repo.save(special);
+      await this.audit(caller, 'daily-special.create', saved.id, null, { posId: dto.posId, dishId: dto.dishId, businessDate: dto.businessDate });
+      return saved;
     } catch (error) {
       if (error instanceof ConflictException) throw error;
       this.logger.error('Erreur lors de la création du plat du jour', error);
@@ -90,12 +85,18 @@ export class DailySpecialsService {
     }
   }
 
-  /** Met à jour un plat du jour (prix spécial, quantité…). */
-  async update(id: string, dto: UpdateDailySpecialDto): Promise<DailySpecial> {
+  async update(id: string, dto: UpdateDailySpecialDto, caller: User): Promise<DailySpecial> {
     try {
       const special = await this.findOne(id);
+      const before: Record<string, unknown> = {};
+      const after: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(dto)) {
+        if (v !== undefined && (special as any)[k] !== v) { before[k] = (special as any)[k]; after[k] = v; }
+      }
       Object.assign(special, dto);
-      return await this.repo.save(special);
+      const saved = await this.repo.save(special);
+      if (Object.keys(after).length) await this.audit(caller, 'daily-special.update', id, before, after);
+      return saved;
     } catch (error) {
       if (error instanceof NotFoundException) throw error;
       this.logger.error(`Erreur lors de la modification du plat du jour ${id}`, error);
@@ -103,16 +104,28 @@ export class DailySpecialsService {
     }
   }
 
-  /** Supprime physiquement un plat du jour. */
-  async remove(id: string): Promise<{ message: string }> {
+  async remove(id: string, caller: User): Promise<{ message: string }> {
     try {
       const special = await this.findOne(id);
       await this.repo.remove(special);
+      await this.audit(caller, 'daily-special.delete', id, null, { posId: special.posId, dishId: special.dishId, businessDate: special.businessDate });
       return { message: 'Plat du jour supprimé avec succès.' };
     } catch (error) {
       if (error instanceof NotFoundException) throw error;
       this.logger.error(`Erreur lors de la suppression du plat du jour ${id}`, error);
       throw new InternalServerErrorException('Impossible de supprimer ce plat du jour.');
+    }
+  }
+
+  private async audit(actor: User, action: string, entityId: string, before: unknown, after: unknown): Promise<void> {
+    try {
+      await this.auditRepo.save(this.auditRepo.create({
+        actorId: actor.id, actorRole: actor.role, action, entityType: 'DailySpecial', entityId,
+        before: before as Record<string, unknown> | null,
+        after: after as Record<string, unknown> | null,
+      }));
+    } catch (e) {
+      this.logger.warn('Audit log failed', e);
     }
   }
 }

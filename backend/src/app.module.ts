@@ -49,6 +49,7 @@ import { SessionsModule } from './sessions/sessions.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { UsersAdminModule } from './users-admin/users-admin.module';
 import { GeographyAdminModule } from './geography-admin/geography-admin.module';
+import { AdminDashboardModule } from './admin-dashboard/admin-dashboard.module';
 
 @Module({
   imports: [
@@ -99,6 +100,7 @@ import { GeographyAdminModule } from './geography-admin/geography-admin.module';
     CatalogModule,
     UsersAdminModule,
     GeographyAdminModule,
+    AdminDashboardModule,
   ],
   providers: [
     {

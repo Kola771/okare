@@ -8,16 +8,11 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Not, Repository } from 'typeorm';
 import { DishCategory } from '@/entities/dish-category.entity';
+import { AuditLog } from '@/entities/audit-log.entity';
+import { User } from '@/entities/user.entity';
 import { CreateDishCategoryDto } from './dto/create-dish-category.dto';
 import { UpdateDishCategoryDto } from './dto/update-dish-category.dto';
 
-/**
- * Service CRUD pour la table "dish_categories" (catégories de plats).
- *
- * - Utilise le repository TypeORM → fonctionne sur PostgreSQL et MySQL.
- * - Toutes les fonctions utilisent un try/catch.
- * - Les erreurs SQL ne sont jamais exposées à l'utilisateur.
- */
 @Injectable()
 export class DishCategoriesService {
   private readonly logger = new Logger(DishCategoriesService.name);
@@ -25,6 +20,8 @@ export class DishCategoriesService {
   constructor(
     @InjectRepository(DishCategory)
     private readonly repo: Repository<DishCategory>,
+    @InjectRepository(AuditLog)
+    private readonly auditRepo: Repository<AuditLog>,
   ) {}
 
   /**
@@ -43,7 +40,6 @@ export class DishCategoriesService {
     }
   }
 
-  /** Retourne une catégorie de plat par son UUID. */
   async findOne(id: string): Promise<DishCategory> {
     try {
       const category = await this.repo.findOne({ where: { id } });
@@ -60,18 +56,15 @@ export class DishCategoriesService {
     }
   }
 
-  /**
-   * Crée une nouvelle catégorie de plat.
-   * - Vérifie l'unicité du nom et du slug.
-   */
-  async create(dto: CreateDishCategoryDto): Promise<DishCategory> {
+  async create(dto: CreateDishCategoryDto, caller: User): Promise<DishCategory> {
     try {
       await this.checkNameUnique(dto.name);
       await this.checkSlugUnique(dto.slug);
 
       const category = this.repo.create(dto);
-
-      return await this.repo.save(category);
+      const saved = await this.repo.save(category);
+      await this.audit(caller, 'dish-category.create', saved.id, null, { name: saved.name, slug: saved.slug });
+      return saved;
     } catch (error) {
       if (error instanceof ConflictException) throw error;
       this.logger.error('Erreur lors de la création de la catégorie de plat', error);
@@ -79,13 +72,14 @@ export class DishCategoriesService {
     }
   }
 
-  /**
-   * Met à jour une catégorie de plat existante.
-   * - Si le nom ou le slug change, vérifie l'unicité.
-   */
-  async update(id: string, dto: UpdateDishCategoryDto): Promise<DishCategory> {
+  async update(id: string, dto: UpdateDishCategoryDto, caller: User): Promise<DishCategory> {
     try {
       const category = await this.findOne(id);
+      const before: Record<string, unknown> = {};
+      const after: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(dto)) {
+        if (v !== undefined && (category as any)[k] !== v) { before[k] = (category as any)[k]; after[k] = v; }
+      }
 
       if (dto.name) {
         await this.checkNameUnique(dto.name, id);
@@ -95,8 +89,9 @@ export class DishCategoriesService {
       }
 
       Object.assign(category, dto);
-
-      return await this.repo.save(category);
+      const saved = await this.repo.save(category);
+      if (Object.keys(after).length) await this.audit(caller, 'dish-category.update', id, before, after);
+      return saved;
     } catch (error) {
       if (error instanceof NotFoundException || error instanceof ConflictException) throw error;
       this.logger.error(`Erreur lors de la modification de la catégorie de plat ${id}`, error);
@@ -104,13 +99,11 @@ export class DishCategoriesService {
     }
   }
 
-  /** Supprime une catégorie de plat par son UUID. */
-  async remove(id: string): Promise<{ message: string }> {
+  async remove(id: string, caller: User): Promise<{ message: string }> {
     try {
       const category = await this.findOne(id);
-
       await this.repo.remove(category);
-
+      await this.audit(caller, 'dish-category.delete', id, null, { name: category.name });
       return { message: 'Catégorie de plat supprimée avec succès.' };
     } catch (error) {
       if (error instanceof NotFoundException) throw error;
@@ -119,7 +112,6 @@ export class DishCategoriesService {
     }
   }
 
-  /** Vérifie qu'aucune autre catégorie n'utilise ce nom. */
   private async checkNameUnique(name: string, excludeId?: string): Promise<void> {
     const existing = await this.repo.findOne({
       where: excludeId ? { name, id: Not(excludeId) } : { name },
@@ -131,7 +123,6 @@ export class DishCategoriesService {
     }
   }
 
-  /** Vérifie qu'aucune autre catégorie n'utilise ce slug. */
   private async checkSlugUnique(slug: string, excludeId?: string): Promise<void> {
     const existing = await this.repo.findOne({
       where: excludeId ? { slug, id: Not(excludeId) } : { slug },
@@ -140,6 +131,18 @@ export class DishCategoriesService {
 
     if (existing) {
       throw new ConflictException('Une catégorie avec ce slug existe déjà.');
+    }
+  }
+
+  private async audit(actor: User, action: string, entityId: string, before: unknown, after: unknown): Promise<void> {
+    try {
+      await this.auditRepo.save(this.auditRepo.create({
+        actorId: actor.id, actorRole: actor.role, action, entityType: 'DishCategory', entityId,
+        before: before as Record<string, unknown> | null,
+        after: after as Record<string, unknown> | null,
+      }));
+    } catch (e) {
+      this.logger.warn('Audit log failed', e);
     }
   }
 }

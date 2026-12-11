@@ -4,6 +4,7 @@
  */
 import 'server-only';
 import * as adminDashboard from './admin-dashboard';
+import * as adminSearch from './admin-search';
 import * as adminGeo from './admin-geo';
 import * as adminMedia from './admin-media';
 import * as adminPeople from './admin-people';
@@ -23,7 +24,7 @@ import * as vendorProfile from './vendor-profile';
 
 export const registry = {
   ...catalog, ...auth, ...contacts, ...favorites, ...seller, ...menu, ...vendorProfile, ...posCreate, ...posManage,
-  ...adminDashboard, ...adminPos, ...adminZones, ...adminPeople, ...adminGeo, ...adminSheet, ...claims, ...adminMedia,
+  ...adminDashboard, ...adminPos, ...adminZones, ...adminPeople, ...adminGeo, ...adminSheet, ...adminSearch, ...claims, ...adminMedia,
 };
 
 export type Registry = typeof registry;

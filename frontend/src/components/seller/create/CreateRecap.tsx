@@ -19,6 +19,7 @@ export function CreateRecap({ d, actions }: { d: Draft; actions: React.ReactNode
         <Line k="Nom" v={d.name} />
         <Line k="Responsable" v={d.contactName} />
         <Line k="WhatsApp" v={d.whatsappPhone} />
+        <Line k="Appel" v={d.callPhone} />
         <Line k="Repère" v={d.landmark} />
         <Line k="Ouvert" v={open.length ? open.join(', ') : 'à préciser'} />
         <Line k="Services" v={services} />

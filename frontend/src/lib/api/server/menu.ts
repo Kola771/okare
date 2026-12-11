@@ -5,7 +5,6 @@
  * PUT /opening-hours · PUT/DELETE /day-status/:date
  */
 import 'server-only';
-import { db } from '@/mocks';
 import { slugify } from '@/shared/format';
 import { addDays, businessDate } from '@/shared/time';
 import type { DishStatus, HolidayPolicy, MealMoment } from '@/shared/enums';
@@ -14,8 +13,6 @@ import type { DishInput, ManagedPos, MenuDish } from '../seller-dto';
 import { ApiError, ERR } from '../errors';
 import { api, apiUpload } from './http';
 import { type FullPosApi, mapToManagedPos } from './admin-pos';
-import { assertPos, audit, touchPos } from './mock/manage';
-import { mockNow, newId, persist, simulate } from './mock/runtime';
 
 const UPLOAD_ROOT = (process.env.OKARE_API_URL ?? '').replace(/\/api\/v1\/?$/, '') + '/uploads';
 
@@ -164,42 +161,32 @@ export async function repeatYesterdaySpecials(posId: string): Promise<{ count: n
   return { count };
 }
 
-export function markPricesChecked(posId: string): Promise<{ ok: true }> {
-  return simulate(() => {
-    const { user, pos } = assertPos(posId, 'pos.update');
-    touchPos(pos, user, true);
-    audit(user, 'pos.prices_checked', 'PointOfSale', pos.id, null, { pricesCheckedAt: pos.pricesCheckedAt });
-    persist();
-    return { ok: true as const };
-  });
+export async function markPricesChecked(posId: string): Promise<{ ok: true }> {
+  await api(`/points-of-sale/${posId}`, { method: 'PATCH', body: { pricesCheckedAt: new Date().toISOString() } });
+  return { ok: true };
 }
 
-export function saveOpeningHours(posId: string, hours: OpeningHours, holidayPolicy: HolidayPolicy): Promise<{ ok: true }> {
-  return simulate(() => {
-    const { user, pos } = assertPos(posId, 'hours.manage');
-    const before = { openingHours: pos.openingHours, holidayPolicy: pos.holidayPolicy };
-    pos.openingHours = hours;
-    pos.holidayPolicy = holidayPolicy;
-    pos.hoursConfirmedAt = new Date().toISOString();
-    touchPos(pos, user);
-    audit(user, 'pos.hours', 'PointOfSale', pos.id, before, { openingHours: hours, holidayPolicy });
-    persist();
-    return { ok: true as const };
+export async function saveOpeningHours(posId: string, hours: OpeningHours, holidayPolicy: HolidayPolicy): Promise<{ ok: true }> {
+  await api(`/points-of-sale/${posId}`, {
+    method: 'PATCH',
+    body: { openingHours: hours, holidayPolicy, hoursConfirmedAt: new Date().toISOString() },
   });
+  return { ok: true };
 }
+
+interface DayOverrideApi { id: string; posId: string; businessDate: string; isClosed: boolean }
 
 /** « Fermé aujourd'hui » / « Horaires spéciaux » en un geste ; `null` retire l'exception du jour. */
-export function setDayStatus(posId: string, status: { isClosed: boolean; ranges?: TimeRange[] } | null): Promise<{ ok: true }> {
-  return simulate(() => {
-    const { user, pos } = assertPos(posId, 'hours.manage');
-    const today = businessDate(mockNow());
-    db.posDayOverrides = db.posDayOverrides.filter((o) => !(o.posId === pos.id && o.businessDate === today));
-    if (status) {
-      db.posDayOverrides.push({ id: newId(), posId: pos.id, businessDate: today, isClosed: status.isClosed, ranges: status.ranges ?? null,
-        reason: null, source: user.role === 'VENDOR' ? 'VENDOR' : 'TEAM', createdById: user.id, createdAt: new Date().toISOString() });
-    }
-    audit(user, 'pos.day_status', 'PointOfSale', pos.id, null, status);
-    persist();
-    return { ok: true as const };
-  });
+export async function setDayStatus(posId: string, status: { isClosed: boolean; ranges?: TimeRange[] } | null): Promise<{ ok: true }> {
+  const today = businessDate(new Date());
+  const overrides = await api<DayOverrideApi[]>(`/pos-day-overrides/pos/${posId}`);
+  const existing = overrides.find((o) => o.businessDate === today);
+  if (existing) await api(`/pos-day-overrides/${existing.id}`, { method: 'DELETE' });
+  if (status) {
+    await api('/pos-day-overrides', {
+      method: 'POST',
+      body: { posId, businessDate: today, isClosed: status.isClosed, ranges: status.ranges ?? [], source: 'TEAM' },
+    });
+  }
+  return { ok: true };
 }

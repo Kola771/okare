@@ -25,8 +25,7 @@ export function DashboardHome({ d, geo }: { d: AdminDashboard; geo: Geography })
   const progress = Math.min(100, Math.round((d.publishedPos / d.objectivePos) * 100));
   return (
     <>
-      <PageHead kicker={`Tableau de bord · ${d.place} · ${period}`} title="Tableau de bord" sub={`Bonjour ${d.greetName}, voici l’activité d’OKARE (${d.place}, ${period}).`}
-        actions={<><span className={`${btn.secondary} hidden sm:inline-flex`}>Exporter</span><Link href="/dashboard/points/new" className={btn.primary}>+ Nouveau point de vente</Link></>} />
+      <PageHead kicker={`Tableau de bord · ${d.place} · ${period}`} title="Tableau de bord" sub={`Bonjour ${d.greetName}, voici l’activité d’OKARE (${d.place}, ${period}).`} />
       <FiltersBar geo={geo} dateHint="Période des chiffres : 30 derniers jours par défaut, comparée à la période de même durée juste avant." />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard icon={MessageCircle} label={`Contacts (${n})`} value={d.contacts30.toLocaleString('fr-FR')} delta={`${evo >= 0 ? '+' : ''}${evo} %`} tone={evo >= 0 ? 'ok' : 'bad'} />

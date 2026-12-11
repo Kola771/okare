@@ -9,6 +9,48 @@
 
 ---
 
+## Changelog — Branche `fix/dashboard-corrections-audit-log` (10/12/2026)
+
+### Corrections dashboard
+
+| Correctif | Fichiers | Détail |
+|---|---|---|
+| Prix non vérifiés « 99 j » | `admin-dashboard.service.ts`, `admin-pos.ts` | Fallback sur `createdAt` au lieu du magic number 99 quand `pricesCheckedAt` est null. |
+| Double pagination `/dashboard/audit` | `ControlScreens.tsx` | `DataTable` utilise sa pagination intégrée (desktop) ; `Pager` uniquement sur les cartes mobiles. |
+| Export CSV `/dashboard/audit` | `ControlScreens.tsx` | Ajout de la fonction `exportCsv()` sur le bouton « Exporter CSV » (BOM UTF-8, séparateur `;`). |
+| Rechargement après modification POS | `points-of-sale.service.ts`, `SheetInfo.tsx` | Backend incrémente `version` sur PATCH ; frontend sync via `useEffect` sur changement de version. |
+
+### Intégration APIs journal d'audit
+
+| Page / Onglet | Fonction mock remplacée | Endpoint API | Fichiers |
+|---|---|---|---|
+| `/dashboard/audit` | `listAudit()` | `GET /audit-logs` (enrichi : résolution noms acteurs) | `admin-people.ts`, `audit-logs.service.ts`, `audit-logs.module.ts` |
+| `/dashboard/points/:id?tab=history` | `getPosHistory()` | `GET /audit-logs/entity/PointOfSale/:posId` | `admin-pos.ts`, `DetailTabs.tsx` |
+
+### Audit logging — toutes les actions POS et entités liées
+
+Chaque service injecte `AuditLog` repo et enregistre les mutations avec before/after JSON.
+
+| Service | Actions auditées | entityType |
+|---|---|---|
+| `points-of-sale.service.ts` | create, update, delete, restore | `PointOfSale` |
+| `media.service.ts` | upload, update, delete | `Media` |
+| `dishes.service.ts` | create, update, delete | `Dish` |
+| `dish-categories.service.ts` | create, update, delete | `DishCategory` |
+| `daily-specials.service.ts` | create, update, delete | `DailySpecial` |
+
+Pattern : chaque contrôleur passe `User` (et non `user.id`) au service. Le service appelle `this.audit(caller, action, entityId, before, after)` après chaque mutation.
+
+### Affichage de tous les POS (y compris supprimés)
+
+| Changement | Fichier | Détail |
+|---|---|---|
+| Paramètre `includeDeleted` | `points-of-sale.controller.ts`, `points-of-sale.service.ts` | `GET /points-of-sale?includeDeleted=1` utilise `withDeleted()` dans le QueryBuilder. |
+| Nouveaux filtres frontend | `PointsList.tsx`, `admin-pos.ts` | Filtres « Archivés » et « Supprimés » ajoutés. `PosFilter` étendu avec `'archived'` et `'deleted'`. |
+| Statut « Supprimé » | `PointsList.tsx` | Pill rouge « Supprimé » affiché quand `deletedAt` est non null. |
+
+---
+
 ## 0. AUTH — BLOQUEUR PRINCIPAL
 
 > Tout le reste dépend de l'authentification. À faire en premier.
@@ -271,7 +313,7 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 | `saveDish` | `POST/PATCH /api/v1/dishes` + `POST/DELETE /api/v1/daily-specials` | ✅ INTÉGRÉ | Crée/modifie le plat puis gère `isSpecial` via daily-specials et `soldOutOn` via le DTO. |
 | `dishAction` | `PATCH/DELETE /api/v1/dishes/:id` + `POST/DELETE /api/v1/daily-specials` | ✅ INTÉGRÉ | Compose les bonnes requêtes selon l'action (publish, hold, sold-out, back-in-stock, delete, special-on, special-off). |
 | `repeatYesterdaySpecials` | `GET /api/v1/daily-specials/pos/:posId/date/:date` + `POST /api/v1/daily-specials` | ✅ INTÉGRÉ | Lit les specials d'hier, crée ceux d'aujourd'hui (max 3). |
-| `markPricesChecked` | `PATCH /api/v1/points-of-sale/:id/prices-checked` | ❌ | **Créer** : met à jour `pricesCheckedAt`, incrémente `version`. Reste mock. |
+| `markPricesChecked` | `PATCH /api/v1/points-of-sale/:id` (body `{pricesCheckedAt}`) | ✅ INTÉGRÉ | Envoie `pricesCheckedAt: new Date().toISOString()` via le DTO existant. |
 
 ---
 
@@ -292,8 +334,8 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `saveOpeningHours` | `PATCH /api/v1/points-of-sale/:id` | 🔧 | Champs `openingHours` (JSONB), `holidayPolicy`, `hoursConfirmedAt` doivent être dans le DTO. |
-| `setDayStatus` | `PUT /api/v1/points-of-sale/:id/day-status` | ❌ | **Créer** : upsert/delete sur `pos_day_overrides` pour businessDate = today. `null` → supprimer l'override. |
+| `saveOpeningHours` | `PATCH /api/v1/points-of-sale/:id` (body `{openingHours, holidayPolicy, hoursConfirmedAt}`) | ✅ INTÉGRÉ | Champs ajoutés au DTO. |
+| `setDayStatus` | `GET/DELETE/POST /api/v1/pos-day-overrides` | ✅ INTÉGRÉ | Lecture + suppression/création d'override pour la date du jour. |
 
 ---
 
@@ -364,7 +406,17 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getAdminDashboard` | `GET /api/v1/admin/dashboard?country=&city=&zone=&nb=&from=&to=` | ❌ | **Créer un `AdminDashboardController`** : vue composée très riche (contacts 30j, confirmés 30j, note moyenne, POS publiés, nouveaux 7j, courbe par jour, top plats, watchlist, activité récente). Calculé à partir de `pos_daily_stats`, `pos_dish_daily_stats`, `reviews`, `reports`, `audit_logs`. |
+| `getAdminDashboard` | `GET /api/v1/admin/dashboard?from=&to=` | ✅ INTÉGRÉ | `AdminDashboardController` + `AdminDashboardService` : agrège contacts (contact_events), confirmés (pos_daily_stats), note moyenne (reviews), POS publiés/nouveaux 7j, courbe par jour, watchlist (reports + responseRate + pricesCheckedAt), activité récente (audit_logs). `topDishes` reste `[]` (à brancher sur pos_dish_daily_stats). Filtres géographiques pas encore implémentés côté backend. |
+
+---
+
+### 4.1bis — Recherche globale (Ctrl+K dans l'en-tête)
+
+**Composant** : `SearchPalette.tsx` dans `AdminShell`
+
+| Fonction | Endpoint backend | Statut | Détail |
+|---|---|---|---|
+| `dashboardSearch(q)` | `GET /points-of-sale?q=` + `GET /vendors?q=` + `GET /admin/users?q=` | ✅ INTÉGRÉ | Recherche debounced (300 ms, min 2 chars). Résultats groupés : POS (clic → fiche), Vendeurs (clic → fiche), Utilisateurs (affichage seul, pas de navigation). Max 8 résultats par catégorie. |
 
 ---
 
@@ -391,8 +443,10 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 | `updatePosInfo` | `PATCH /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Modification du POS via l'API (name, type, whatsapp, etc.). Validation côté frontend avant appel. |
 | `deletePos` | `DELETE /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Soft-delete via l'API. |
 | `getPosAds` | `GET /api/v1/subscriptions?posId=` | 🔧 | CRUD existe. Reste mock (données d'exemple). |
-| `getPosHistory` | `GET /api/v1/audit-logs?entityId=:posId` | 🔧 | CRUD existe. Reste mock. |
-| Menu (getMenu, saveDish, dishAction, repeatYesterdaySpecials) | `GET/POST/PATCH/DELETE /dishes` + `/daily-specials` + `/dish-categories` | ✅ INTÉGRÉ | Menu complet branché sur l'API. Horaires (`saveOpeningHours`, `setDayStatus`) restent mock. |
+| `getPosHistory` | `GET /api/v1/audit-logs/entity/PointOfSale/:posId` | ✅ INTÉGRÉ | Branché sur l'API. Résolution noms acteurs. |
+| Menu (getMenu, saveDish, dishAction, repeatYesterdaySpecials) | `GET/POST/PATCH/DELETE /dishes` + `/daily-specials` + `/dish-categories` | ✅ INTÉGRÉ | Menu complet branché sur l'API. |
+| Horaires (saveOpeningHours, setDayStatus) | `PATCH /points-of-sale/:id` + `GET/POST/DELETE /pos-day-overrides` | ✅ INTÉGRÉ | Horaires, politique jours fériés, overrides intégrés. |
+| markPricesChecked | `PATCH /points-of-sale/:id` | ✅ INTÉGRÉ | Envoie `pricesCheckedAt`. |
 | Photos | `GET/POST/DELETE /api/v1/media/…` | 🔧 | CRUD media existe. Upload via `StorageService` (Sharp). |
 
 ---
@@ -474,7 +528,7 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `listUsers` | `GET /api/v1/admin/users` | ✅ INTÉGRÉ | Liste avec phone, role, scope, lastSeen, blocked. |
+| `listUsers` | `GET /api/v1/admin/users?q=` | ✅ INTÉGRÉ | Liste avec phone, role, scope, lastSeen, blocked. Paramètre `?q=` ajouté (recherche par nom, phone, email). |
 | `createUser` | `POST /api/v1/admin/users` | ✅ INTÉGRÉ | |
 | `updateUser` | `PATCH /api/v1/admin/users/:id` | ✅ INTÉGRÉ | |
 | `deleteUser` | `DELETE /api/v1/admin/users/:id` | ✅ INTÉGRÉ | Super-admin requis pour supprimer un super-admin. |
@@ -511,7 +565,7 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `listAudit` | `GET /api/v1/audit-logs?limit=200` | ✅ | Existe. **Enrichir** : joindre `users` pour `who` et `role`. |
+| `listAudit` | `GET /api/v1/audit-logs` | ✅ INTÉGRÉ | Enrichi : résolution noms acteurs, detail from `after` JSON. Export CSV côté client. |
 
 ---
 
@@ -636,18 +690,18 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 ### P4 — Dashboard admin
 | # | Endpoint | Type |
 |---|----------|------|
-| 33 | `GET /admin/dashboard` | ❌ créer |
+| 33 | `GET /admin/dashboard` | ✅ INTÉGRÉ |
 | 34 | `GET /admin/pos` (enrichi) | 🔧 adapter |
 | 35 | `GET /points-of-sale/:id/sheet` | ❌ créer |
 | 36 | `POST /points-of-sale/:id/moderate` | ❌ créer |
 | 37 | `GET /vendors` + `GET /points-of-sale` | ✅ INTÉGRÉ |
-| 38 | `GET /admin/geography` | ❌ créer |
-| 39 | `GET /admin/users` | ❌ créer |
-| 40 | `POST /admin/users` | ❌ créer |
-| 41 | `PATCH /admin/users/:id` | ❌ créer |
-| 42 | `DELETE /admin/users/:id` | ❌ créer |
-| 43 | `PATCH /admin/users/:id/block` | ❌ créer |
-| 44 | `PATCH /admin/users/:id/role` | ❌ créer |
+| 38 | `GET /admin/geography` | ✅ INTÉGRÉ |
+| 39 | `GET /admin/users` | ✅ INTÉGRÉ |
+| 40 | `POST /admin/users` | ✅ INTÉGRÉ |
+| 41 | `PATCH /admin/users/:id` | ✅ INTÉGRÉ |
+| 42 | `DELETE /admin/users/:id` | ✅ INTÉGRÉ |
+| 43 | `PATCH /admin/users/:id/block` | ✅ INTÉGRÉ |
+| 44 | `PATCH /admin/users/:id/role` | ✅ INTÉGRÉ |
 | 45 | `GET /admin/media` | ❌ créer |
 | 46 | `PATCH /media/:id/review` | ❌ créer |
 | 47 | `PATCH /media/:id/assign` | ❌ créer |
@@ -656,7 +710,7 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 ### CRUDs existants réutilisables directement (avec enrichissements)
 - `GET/POST/DELETE /favorites` → favoris basiques ✅
 - `GET/POST/PATCH/DELETE /role-permissions` → droits (adapter la shape) 🔧
-- `GET /audit-logs` → journal (enrichir avec user fullName) 🔧
+- `GET /audit-logs` → journal (enrichi avec user fullName + detail) ✅
 - `GET/POST/PATCH /reports` → signalements (enrichir avec posName) 🔧
 - `GET/PATCH /claim-requests` → demandes (enrichir avec vendor/requester details) 🔧
 - `GET/POST /countries`, `GET/POST /cities`, `GET/POST/PATCH/DELETE /neighborhoods` → géo ✅

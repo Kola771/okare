@@ -90,18 +90,18 @@ export class MediaController {
     @CurrentUser() user: User,
   ) {
     if (!file) throw new BadRequestException('Aucun fichier reçu.');
-    return this.mediaService.upload(file, ownerType, ownerId, user.id);
+    return this.mediaService.upload(file, ownerType, ownerId, user);
   }
 
   @Patch(':id')
   @Roles(Role.ADMIN, Role.SUPER_ADMIN)
-  update(@Param('id') id: string, @Body() dto: UpdateMediaDto) {
-    return this.mediaService.update(id, dto);
+  update(@Param('id') id: string, @Body() dto: UpdateMediaDto, @CurrentUser() user: User) {
+    return this.mediaService.update(id, dto, user);
   }
 
   @Delete(':id')
   @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.VENDOR, Role.SUPER_ADMIN)
-  remove(@Param('id') id: string) {
-    return this.mediaService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: User) {
+    return this.mediaService.remove(id, user);
   }
 }

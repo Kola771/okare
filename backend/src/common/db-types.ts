@@ -12,3 +12,8 @@ export const DB_UUID_COL = isPostgres
 export const DB_TEXT_ARRAY = isPostgres
   ? { type: 'text' as const, array: true }
   : { type: 'json' as const };
+
+/** Colonne tableau d'UUID : UUID[] natif en PG, JSON en MySQL. */
+export const DB_UUID_ARRAY = isPostgres
+  ? { type: 'uuid' as const, array: true }
+  : { type: 'json' as const };

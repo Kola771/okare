@@ -16,7 +16,8 @@ import { UpdateDishCategoryDto } from './dto/update-dish-category.dto';
 import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
 import { RolesGuard } from '@/auth/guards/roles.guard';
 import { Roles } from '@/auth/decorators/roles.decorator';
-import { Role } from '@/entities/user.entity';
+import { CurrentUser } from '@/auth/decorators/current-user.decorator';
+import { Role, User } from '@/entities/user.entity';
 
 /**
  * CRUD Catégories de plats — /api/v1/dish-categories
@@ -51,23 +52,23 @@ export class DishCategoriesController {
   @Post()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN, Role.SUPER_ADMIN)
-  create(@Body() dto: CreateDishCategoryDto) {
-    return this.dishCategoriesService.create(dto);
+  create(@Body() dto: CreateDishCategoryDto, @CurrentUser() user: User) {
+    return this.dishCategoriesService.create(dto, user);
   }
 
   /** Modifie une catégorie de plat — réservé aux ADMIN et SUPER_ADMIN. */
   @Patch(':id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN, Role.SUPER_ADMIN)
-  update(@Param('id') id: string, @Body() dto: UpdateDishCategoryDto) {
-    return this.dishCategoriesService.update(id, dto);
+  update(@Param('id') id: string, @Body() dto: UpdateDishCategoryDto, @CurrentUser() user: User) {
+    return this.dishCategoriesService.update(id, dto, user);
   }
 
   /** Supprime une catégorie de plat — réservé au SUPER_ADMIN uniquement. */
   @Delete(':id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.SUPER_ADMIN)
-  remove(@Param('id') id: string) {
-    return this.dishCategoriesService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: User) {
+    return this.dishCategoriesService.remove(id, user);
   }
 }

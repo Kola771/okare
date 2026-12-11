@@ -4,7 +4,7 @@ import {
   Param,
   UseGuards,
 } from '@nestjs/common';
-import { AuditLogsService } from './audit-logs.service';
+import { AuditLogsService, type AuditLogRow } from './audit-logs.service';
 import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
 import { RolesGuard } from '@/auth/guards/roles.guard';
 import { Roles } from '@/auth/decorators/roles.decorator';
@@ -22,7 +22,7 @@ export class AuditLogsController {
   constructor(private readonly service: AuditLogsService) {}
 
   @Get()
-  findAll() {
+  findAll(): Promise<AuditLogRow[]> {
     return this.service.findAll();
   }
 

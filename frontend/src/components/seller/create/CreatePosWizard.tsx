@@ -18,7 +18,7 @@ import { StepConfirm, StepHours, StepWhere, StepWho, type Draft } from './Create
 const KEY = 'okare.draft.pos';
 const STEPS = ['Qui vend ?', 'Où te trouver ?', 'Horaires et services', 'Autres photos de l’endroit'];
 const EMPTY: Draft = {
-  contactName: '', contactPhone: '', name: '', type: 'MAQUIS', lat: 6.3585, lng: 2.43, landmark: '', hasPublicPlace: true,
+  contactName: '', contactPhone: '', callPhone: '', name: '', type: 'MAQUIS', lat: 6.3585, lng: 2.43, landmark: '', hasPublicPlace: true,
   whatsappPhone: '', openingHours: { '1': [['07:00', '15:00']], '2': [['07:00', '15:00']], '3': [['07:00', '15:00']], '4': [['07:00', '15:00']], '5': [['07:00', '15:00']] },
   servesOnSite: true, servesTakeaway: true, delivers: false, acceptsMomo: false, consent: false,
 };
@@ -48,8 +48,8 @@ export function CreatePosWizard({ afterCreate, particulierLocked = false, title 
     const e: Record<string, string> = {};
     if (step === 0) {
       if (d.name.trim().length < 2) e.name = '2 caractères au moins.';
-      if (!normalizePhone(d.contactPhone)) e.contactPhone = 'Numéro invalide : 10 chiffres commençant par 01.';
       if (!normalizePhone(d.whatsappPhone)) e.whatsappPhone = 'Numéro invalide : 10 chiffres commençant par 01.';
+      if (d.callPhone && !normalizePhone(d.callPhone)) e.callPhone = 'Numéro invalide : 10 chiffres commençant par 01.';
     }
     if (step === 3 && !d.consent) e.consent = 'Obligatoire pour publier.';
     setErrors(e);
@@ -58,7 +58,7 @@ export function CreatePosWizard({ afterCreate, particulierLocked = false, title 
     if (step < 3) return setStep(step + 1);
     setBusy(true);
     try {
-      const result = await createPos({ ...d, byTeam, vendorId, contactPhone: normalizePhone(d.contactPhone)!, whatsappPhone: normalizePhone(d.whatsappPhone)! });
+      const result = await createPos({ ...d, byTeam, vendorId, whatsappPhone: normalizePhone(d.whatsappPhone)!, callPhone: d.callPhone ? normalizePhone(d.callPhone) : null });
       localStorage.removeItem(KEY);
       if (result.warnings?.length) toast(`Point publié, mais : ${result.warnings.join(' ')}`, 'info');
       else toast('Point de vente publié !', 'success');
