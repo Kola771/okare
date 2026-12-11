@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { join, dirname } from 'path';
+import { join, dirname, relative, sep, isAbsolute } from 'path';
 import { mkdirSync, existsSync } from 'fs';
 import { rm } from 'fs/promises';
 
@@ -18,9 +18,19 @@ export class StorageService {
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   }
 
+  /**
+   * Supprime le dossier d'un média (`<ownerType>/<uuid>/original.ext` → `<ownerType>/<uuid>/`).
+   * Sécurité : refuse tout dossier qui ne serait pas propre à un seul média (racine des uploads, dossier
+   * d'un type comme `pos/`, ou chemin hors des uploads), pour ne jamais effacer les fichiers d'autres médias.
+   */
   async delete(key: string): Promise<void> {
     try {
       const dir = dirname(join(this.uploadDir, key));
+      const rel = relative(this.uploadDir, dir);
+      if (!rel || rel.startsWith('..') || isAbsolute(rel) || rel.split(sep).length < 2) {
+        this.logger.warn(`Suppression ignorée : « ${key} » n'est pas dans un dossier propre au média.`);
+        return;
+      }
       await rm(dir, { recursive: true, force: true });
     } catch (error) {
       this.logger.error(`Erreur suppression fichier ${key}`, error);

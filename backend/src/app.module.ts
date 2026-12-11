@@ -3,10 +3,12 @@ import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ThrottlerGuard } from '@nestjs/throttler';
+import { ScheduleModule } from '@nestjs/schedule';
 import dataSource from './datasource';
 import { RedisCacheModule } from './common/cache/redis-cache.module';
 import { AppThrottleModule } from './common/throttle/throttle.module';
 import { AuthModule } from './auth/auth.module';
+import { MaintenanceModule } from './maintenance/maintenance.module';
 import { CountriesModule } from './countries/countries.module';
 import { CitiesModule } from './cities/cities.module';
 import { ZoneCategoriesModule } from './zone-categories/zone-categories.module';
@@ -54,6 +56,7 @@ import { AdminDashboardModule } from './admin-dashboard/admin-dashboard.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    ScheduleModule.forRoot(),
     TypeOrmModule.forRoot(dataSource.options),
     RedisCacheModule,
     AppThrottleModule,
@@ -101,6 +104,7 @@ import { AdminDashboardModule } from './admin-dashboard/admin-dashboard.module';
     UsersAdminModule,
     GeographyAdminModule,
     AdminDashboardModule,
+    MaintenanceModule,
   ],
   providers: [
     {

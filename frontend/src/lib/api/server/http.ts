@@ -8,6 +8,7 @@
  * - Les erreurs de l'API `{ code, message, details }` deviennent des `ApiError` avec les codes du front.
  */
 import 'server-only';
+import { cache } from 'react';
 import { ApiError, ERR } from '../errors';
 import type { Me } from '../dto';
 import { callContext, TOKEN_COOKIE } from './mock/runtime';
@@ -158,6 +159,14 @@ export function setSession(token: string | null, me: Me | null): void {
 const pending = new WeakMap<object, Promise<Me | null>>();
 
 /**
+ * GET /auth/me mémorisé pendant le rendu serveur d'une page (React `cache`) : le layout, la garde d'accès et
+ * chaque fonction appelée par la page partagent un seul aller-retour vers l'API au lieu d'un par appel.
+ * Hors rendu (action déclenchée par un clic), `cache` ne mémorise pas : un appel par action.
+ */
+// Le jeton sert de clé de cache ; `api` l'envoie depuis le contexte de l'appel (c'est le même).
+const fetchMe = cache((_token: string) => api<Me>('/auth/me'));
+
+/**
  * Compte connecté (GET /auth/me), chargé une seule fois par appel `rpc`.
  * null si pas de jeton, ou si l'API le refuse (401 : expiré, révoqué, compte supprimé ou bloqué → cookie effacé).
  * Une panne de l'API remonte en erreur : on ne transforme jamais une panne en déconnexion.
@@ -171,7 +180,7 @@ export function loadSession(): Promise<Me | null> {
   }
   let p = pending.get(c);
   if (!p) {
-    p = api<Me>('/auth/me').then(
+    p = fetchMe(c.token).then(
       (me) => { c.me = me; return me; },
       (e) => {
         if (e instanceof ApiError && e.status === 401) { setSession(null, null); return null; }
