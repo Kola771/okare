@@ -19,6 +19,7 @@ import { dishCard, distanceM, findPosBySlug, posSummary, publicPointOf, ratingOf
 const PAGE = 12;
 
 export function getZones(_city = 'cotonou'): Promise<ZoneOption[]> {
+  if (backendEnabled()) return apiGet<ZoneOption[]>('/catalog/zones');
   return simulate(() => db.zones.filter((z) => z.isActive).map((z) => ({
     id: z.id, name: z.name, code: z.code, center: mockExtras.zoneCenters[z.id],
     neighborhoods: db.neighborhoods.filter((n) => n.zoneId === z.id).map((n) => n.name),
@@ -27,8 +28,8 @@ export function getZones(_city = 'cotonou'): Promise<ZoneOption[]> {
 
 /** Zone qui couvre la position ; hors zones → zone la plus proche (`outside = true`). */
 export function locate(lat: number, lng: number): Promise<{ zoneId: string; zoneName: string; outside: boolean }> {
+  if (backendEnabled()) return apiGet<{ zoneId: string; zoneName: string; outside: boolean }>('/catalog/locate', { lat, lng });
   return simulate(() => {
-    // Phase 1 : contours rectangulaires → test de boîte englobante (ST_Covers en phase 2).
     const inside = db.zones.find((z) => {
       const ring = z.boundary?.[0][0];
       if (!ring) return false;

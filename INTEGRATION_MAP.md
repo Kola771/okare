@@ -96,7 +96,7 @@ Pattern : chaque contrôleur passe `User` (et non `user.id`) au service. Le serv
 - Le `FeedItem` est une vue calculée (POS + plat du jour + distance + statut d'ouverture + classe de visibilité). Ce n'est pas un CRUD — c'est une **requête composée** avec jointures POS/dishes/dailySpecials/zones + calcul de distance + tri.
 - Les règles pures (`time`, `open-status`, `visibility`) sont copiées de `frontend/src/shared/` dans `backend/src/catalog/rules/` : **garder les deux copies alignées**.
 - Le centre d'une zone (position par défaut du client) est calculé depuis `boundaryGeoJson` ; sans contour, pas de distance ni de « points proches ».
-- Frontend : `getFeed` et `getDishCategories` appellent l'API quand `OKARE_API_URL` est défini (ex. `http://localhost:4001/api/v1`), sinon les mocks. ⚠️ Tant que `getZones` (2.3 / #16) lit les mocks, la `zoneId` envoyée n'existe pas en base → l'accueil reste vide en mode backend.
+- Frontend : `getFeed`, `getDishCategories`, `getZones` et `locate` appellent l'API quand `OKARE_API_URL` est défini, sinon les mocks. `zoneId` est désormais optionnel dans `FeedQueryDto` : sans zone, le service résout automatiquement depuis lat/lng ou prend la première zone active.
 
 ---
 
@@ -285,8 +285,8 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getZones` | `GET /api/v1/zones?active=true` | 🔧 | Existe (admin), doit être **public** pour le formulaire. |
-| `locate` | `GET /api/v1/catalog/locate?lat=&lng=` | ❌ | **Créer** (public) : trouve la zone par position. |
+| `getZones` | `GET /api/v1/catalog/zones` | ✅ INTÉGRÉ | Endpoint public dans `CatalogController.getZones`. Retourne zones actives avec centre calculé et quartiers. Frontend branché (`backendEnabled()`). |
+| `locate` | `GET /api/v1/catalog/locate?lat=&lng=` | ✅ INTÉGRÉ | Endpoint public dans `CatalogController.locate`. Retourne la zone la plus proche (distance au centre). Frontend branché (`backendEnabled()`). |
 | `checkDuplicates` | `POST /api/v1/points-of-sale/check-duplicates` | ❌ | **Créer** : cherche les POS proches (<50m) ou avec le même WhatsApp. |
 | `createPos` | `POST /api/v1/points-of-sale` + `POST /api/v1/media/upload/POS/:id` | ✅ INTÉGRÉ | Appelle l'API, génère slug/QR côté frontend, résout la zone depuis `GET /zones`, upload des photos en multipart. `vendorId` requis (passé depuis la fiche vendeur). |
 | `getDishCategories` | `GET /api/v1/dish-categories` | 🔧 | Rendre public. |
@@ -671,10 +671,10 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 | 10 | `GET /catalog/map` | ✅ fait |
 | 11 | `GET /catalog/search` | ❌ créer |
 | 12 | `GET /catalog/qr/:code` | ❌ créer |
-| 13 | `GET /catalog/locate` | ❌ créer |
+| 13 | `GET /catalog/locate` | ✅ fait + intégré |
 | 14 | `GET /catalog/report/:token` | ❌ créer |
 | 15 | `GET /dish-categories` (rendre public) | ✅ fait |
-| 16 | `GET /zones` (rendre public, actives seulement) | 🔧 adapter |
+| 16 | `GET /catalog/zones` (public, actives + centres + quartiers) | ✅ fait + intégré |
 
 ### P2 — Espace vendeur
 | # | Endpoint | Type |

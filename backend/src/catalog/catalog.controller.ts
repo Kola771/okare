@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Param, Query } from '@nestjs/common';
 import { CatalogService } from './catalog.service';
 import { FeedQueryDto } from './dto/feed-query.dto';
 import { ViewerQueryDto } from './dto/viewer-query.dto';
@@ -35,6 +35,21 @@ export class CatalogController {
   @Get('map')
   getMap(@Query() query: FeedQueryDto): Promise<MapMarker[]> {
     return this.catalogService.getMap(query);
+  }
+
+  /** Zones actives avec centre calculé et quartiers (sélecteur de zone client). */
+  @Get('zones')
+  getZones() {
+    return this.catalogService.getZones();
+  }
+
+  /** Zone la plus proche d'une position (géolocalisation du client). */
+  @Get('locate')
+  locate(@Query() query: ViewerQueryDto) {
+    if (query.lat == null || query.lng == null) {
+      throw new BadRequestException('lat et lng sont obligatoires pour la localisation.');
+    }
+    return this.catalogService.locateZone(query.lat, query.lng);
   }
 
   /**

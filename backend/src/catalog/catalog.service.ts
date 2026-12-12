@@ -229,8 +229,18 @@ export class CatalogService {
 
   /** Fil complet trié (partagé par la liste, la recherche et la carte). */
   async computeFeed(query: FeedQueryDto, now: Date): Promise<FeedItem[]> {
-    const zone = await this.ds.getRepository(Zone).findOne({ where: { id: query.zoneId } });
-    if (!zone) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Zone introuvable.' });
+    let zone: Zone | null = null;
+    if (query.zoneId) {
+      zone = await this.ds.getRepository(Zone).findOne({ where: { id: query.zoneId } });
+      if (!zone) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Zone introuvable.' });
+    } else {
+      if (query.lat != null && query.lng != null) {
+        const loc = await this.locateZone(query.lat, query.lng);
+        zone = await this.ds.getRepository(Zone).findOne({ where: { id: loc.zoneId } });
+      }
+      if (!zone) zone = await this.ds.getRepository(Zone).findOne({ where: { isActive: true }, order: { name: 'ASC' } });
+      if (!zone) return [];
+    }
 
     const today = businessDate(now);
     const viewer: GeoPoint | null =
@@ -365,6 +375,39 @@ export class CatalogService {
       pricesCheckedAt: pricesCheckedAtOf(pos),
       rating,
     };
+  }
+
+  /** GET /catalog/zones — zones actives avec centre calculé et quartiers (public). */
+  async getZones(): Promise<{ id: string; name: string; code: string; center: GeoPoint | null; neighborhoods: string[] }[]> {
+    const zones = await this.ds.getRepository(Zone).find({ where: { isActive: true }, order: { name: 'ASC' } });
+    const zoneIds = zones.map((z) => z.id);
+    const nbs = zoneIds.length
+      ? await this.ds.getRepository(Neighborhood).find({ where: { zoneId: In(zoneIds) }, select: { zoneId: true, name: true } })
+      : [];
+    const nbMap = new Map<string, string[]>();
+    for (const n of nbs) {
+      const list = nbMap.get(n.zoneId);
+      if (list) list.push(n.name); else nbMap.set(n.zoneId, [n.name]);
+    }
+    return zones.map((z) => ({
+      id: z.id, name: z.name, code: z.code,
+      center: zoneCenter(z.boundaryGeoJson),
+      neighborhoods: nbMap.get(z.id) ?? [],
+    }));
+  }
+
+  /** GET /catalog/locate — zone la plus proche d'une position (distance au centre, en attendant PostGIS). */
+  async locateZone(lat: number, lng: number): Promise<{ zoneId: string; zoneName: string; outside: boolean }> {
+    const zones = await this.ds.getRepository(Zone).find({ where: { isActive: true } });
+    if (!zones.length) throw new NotFoundException('Aucune zone active.');
+    const pt: GeoPoint = { lat, lng };
+    const withCenter = zones
+      .map((z) => ({ z, c: zoneCenter(z.boundaryGeoJson) }))
+      .filter((x): x is { z: Zone; c: GeoPoint } => x.c !== null);
+    if (!withCenter.length) return { zoneId: zones[0].id, zoneName: zones[0].name, outside: true };
+    withCenter.sort((a, b) => distanceM(pt, a.c) - distanceM(pt, b.c));
+    const best = withCenter[0];
+    return { zoneId: best.z.id, zoneName: best.z.name, outside: distanceM(pt, best.c) > 1500 };
   }
 
   /** Point publié cherché par son slug ; 404 avec `notFoundMessage` sinon. */

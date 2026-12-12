@@ -43,8 +43,9 @@ const emptyToUndefined = ({ value }: { value: unknown }) => (value === '' ? unde
  * limit      : taille de page (1–50, défaut 12)
  */
 export class FeedQueryDto {
+  @IsOptional()
   @IsUUID('all', { message: 'zoneId doit être un UUID.' })
-  zoneId!: string;
+  zoneId?: string;
 
   @IsOptional()
   @Transform(emptyToUndefined)
