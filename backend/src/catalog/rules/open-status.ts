@@ -117,6 +117,8 @@ export function getOpenStatus(pos: OpenStatusInput, now: Date, rules: BusinessRu
 
 /** Un client voit-il ce point avec « Ouvert maintenant » (8.1, 12.4) ? */
 export const isOpenNow = (s: OpenState) => s === 'OPEN' || s === 'CLOSING_SOON';
+/** Le POS est-il disponible aujourd'hui (ouvert maintenant OU ouvre plus tard) ? */
+export const isOpenToday = (s: OpenState) => s === 'OPEN' || s === 'CLOSING_SOON' || s === 'OPENS_LATER_TODAY';
 /** Avertir avant d'ouvrir WhatsApp (12.4 Effets). */
 export const needsClosedWarning = (s: OpenState) =>
   s === 'CLOSED_TODAY' || s === 'CLOSED_EXCEPTIONALLY' || s === 'MAYBE_CLOSED';

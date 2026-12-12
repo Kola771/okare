@@ -28,7 +28,7 @@ import { FeedQueryDto } from './dto/feed-query.dto';
 import { ViewerQueryDto } from './dto/viewer-query.dto';
 import type { DishCard, DishPage, FeedItem, FeedPage, GeoPoint, MapMarker, PosPage, PosSummary, Rating, ReviewView } from './catalog.types';
 import { BUSINESS_RULES, type OpeningHours, type TimeRange } from './rules/business-rules';
-import { getOpenStatus, isOpenNow } from './rules/open-status';
+import { getOpenStatus, isOpenNow, isOpenToday } from './rules/open-status';
 import { addDays, businessDate } from './rules/time';
 import { getVisibilityClass, isPromoted, tierOf, type PosAd, type VisibilityClass } from './rules/visibility';
 
@@ -266,7 +266,8 @@ export class CatalogService {
 
       const summary = this.posSummary(pos, ctx, dist);
       const unknown = summary.openStatus.state === 'UNKNOWN';
-      if (query.openNow !== false && !isOpenNow(summary.openStatus.state) && !unknown) continue;
+      if (!isOpenToday(summary.openStatus.state) && !unknown) continue;
+      if (query.openNow === true && !isOpenNow(summary.openStatus.state) && !unknown) continue;
 
       const dishes = (ctx.dishesByPos.get(pos.id) ?? [])
         .map((d) => ({ d, card: this.dishCard(d, ctx) }))
