@@ -5,11 +5,54 @@
 >
 > **Légende** : ✅ = endpoint CRUD existant · 🔧 = existe mais à adapter/enrichir · ❌ = endpoint manquant à créer
 >
-> **Date** : 30/11/2026
+> **Date** : 30/11/2026 · **Dernière mise à jour** : 14/12/2026
 
 ---
 
-## Changelog — Branche `fix/dashboard-corrections-audit-log` (10/12/2026)
+## Changelog
+
+### `integration-staging` — Catalog, maintenance, perf (11–14/12/2026)
+
+#### CatalogController — routes publiques client (sans auth)
+
+| Endpoint | Page frontend | Statut |
+|---|---|---|
+| `GET /catalog/feed` | `/` (accueil) | ✅ fait + intégré |
+| `GET /catalog/map` | `/map` | ✅ fait + intégré |
+| `GET /catalog/pos/:slug` | `/p/[slug]` | ✅ fait + intégré |
+| `GET /catalog/pos/:slug/dish/:dishSlug` | `/p/[slug]/dish/[dishSlug]` | ✅ fait + intégré |
+| `GET /catalog/zones` | sélecteur de zone client | ✅ fait + intégré |
+| `GET /catalog/locate?lat=&lng=` | géolocalisation client | ✅ fait + intégré |
+| `GET /dish-categories` (public, sans auth) | accueil + menu | ✅ fait |
+
+Fichiers backend : `backend/src/catalog/` (controller, service, types, DTOs, rules/).
+Frontend : `frontend/src/lib/api/server/catalog.ts` — appelle l'API quand `OKARE_API_URL` est défini, sinon mocks.
+
+#### Maintenance — purge planifiée
+
+| Service | Cron | Logique |
+|---|---|---|
+| `PosPurgeService` | chaque nuit à 3 h (Africa/Porto-Novo) | Supprime définitivement les POS dont `deletedAt` >= 30 j. Supprime en cascade : stats, signalements, médias (fichiers inclus), plats, favoris, contacts, avis. Conserve la fiche vendeur et le journal d'audit (`pos.purge`). |
+| `UserPurgeService` | chaque nuit à 3 h 30 | Compte bloqué >= 60 j → soft-delete + révocation sessions. Compte supprimé >= 30 j → purge définitive (avis, signalements, médias, claims). Notes POS recalculées. |
+
+Scripts manuels : `npm run purge:pos [-- --dry-run]` · `npm run purge:users [-- --dry-run]`.
+Env : `POS_PURGE_ENABLED`, `POS_PURGE_AFTER_DAYS` dans `.env.example`.
+
+#### Performance frontend
+
+- `loading.tsx` (racine, vendeur, dashboard) : écrans de chargement instantanés au clic
+- `GET /auth/me` mémorisé via React `cache()` : un seul aller-retour par page
+- Icône de profil (en-tête + barre mobile) au lieu de LogIn
+
+#### Corrections catalog
+
+- Fix « Zone introuvable » : `getZones()` / `locate()` frontend passaient des UUIDs mock au backend
+- Fix POS fermé aujourd'hui : le feed exclut les POS fermés (CLOSED_TODAY, CLOSED_EXCEPTIONALLY, MAYBE_CLOSED)
+- Fix confidentialité position : `publicPoint` décalé ~300 m pour les Particuliers sans lieu public
+
+---
+
+### Branche `fix/dashboard-corrections-audit-log` (10/12/2026)
 
 ### Corrections dashboard
 
@@ -289,7 +332,7 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 | `locate` | `GET /api/v1/catalog/locate?lat=&lng=` | ✅ INTÉGRÉ | Endpoint public dans `CatalogController.locate`. Retourne la zone la plus proche (distance au centre). Frontend branché (`backendEnabled()`). |
 | `checkDuplicates` | `POST /api/v1/points-of-sale/check-duplicates` | ❌ | **Créer** : cherche les POS proches (<50m) ou avec le même WhatsApp. |
 | `createPos` | `POST /api/v1/points-of-sale` + `POST /api/v1/media/upload/POS/:id` | ✅ INTÉGRÉ | Appelle l'API, génère slug/QR côté frontend, résout la zone depuis `GET /zones`, upload des photos en multipart. `vendorId` requis (passé depuis la fiche vendeur). |
-| `getDishCategories` | `GET /api/v1/dish-categories` | 🔧 | Rendre public. |
+| `getDishCategories` | `GET /api/v1/dish-categories` | ✅ | Fait : public, ne retourne que `isActive = true`. |
 
 ---
 
@@ -650,6 +693,30 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 
 ---
 
+## 6. MAINTENANCE (backend uniquement)
+
+### 6.1 — Purge des POS supprimés
+
+**Service** : `backend/src/maintenance/pos-purge.service.ts`
+**Cron** : chaque nuit à 3 h (Africa/Porto-Novo) — `POS_PURGE_ENABLED=true`
+**Script** : `npm run purge:pos [-- --dry-run]`
+
+| Statut | Détail |
+|---|---|
+| ✅ FAIT | Supprime définitivement les POS dont `deletedAt` >= `POS_PURGE_AFTER_DAYS` (défaut 30). Transaction par POS. Cascade : plats, stats journalières, signalements, médias (fichiers disque inclus), favoris, contacts, avis. Journal d'audit `pos.purge` conservé. |
+
+### 6.2 — Purge des comptes utilisateurs
+
+**Service** : `backend/src/maintenance/user-purge.service.ts`
+**Cron** : chaque nuit à 3 h 30
+**Script** : `npm run purge:users [-- --dry-run]`
+
+| Statut | Détail |
+|---|---|
+| ✅ FAIT | Bloqué >= 60 j → soft-delete + révocation sessions. Supprimé >= 30 j → purge définitive (avis, signalements, médias, claims). Notes POS recalculées après suppression des avis. Journal d'audit `user.purge` conservé. |
+
+---
+
 ## RÉSUMÉ — Tous les endpoints à créer ou adapter
 
 ### P0 — Bloqueurs (auth)
@@ -738,14 +805,15 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 
 ---
 
-## Compteur final
+## Compteur final (mis à jour 14/12/2026)
 
-| Catégorie | ❌ Créer | 🔧 Adapter | ✅ OK |
+| Catégorie | ❌ Créer | 🔧 Adapter | ✅ Fait |
 |---|---|---|---|
 | Auth (P0) | 1 | 5 | — |
-| Catalog public (P1) | 4 | 1 | 5 |
+| Catalog public (P1) | 3 | — | 7 |
 | Vendeur (P2) | 13 | — | — |
 | Client enrichi (P3) | 3 | — | — |
-| Dashboard admin (P4) | 12 | 2 | — |
-| CRUDs existants | — | 8 | 8 |
-| **Total** | **33** | **16** | **13** |
+| Dashboard admin (P4) | 6 | 1 | 9 |
+| CRUDs existants | — | 6 | 8 |
+| Maintenance | — | — | 2 |
+| **Total** | **26** | **12** | **26** |
