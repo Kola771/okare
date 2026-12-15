@@ -8,6 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { relative, join } from 'path';
 import { Media, MediaOwner, MediaStatus } from '@/entities/media.entity';
+import { PointOfSale } from '@/entities/point-of-sale.entity';
 import { AuditLog } from '@/entities/audit-log.entity';
 import { User } from '@/entities/user.entity';
 import { UpdateMediaDto } from './dto/update-media.dto';
@@ -22,6 +23,8 @@ export class MediaService {
     private readonly repo: Repository<Media>,
     @InjectRepository(AuditLog)
     private readonly auditRepo: Repository<AuditLog>,
+    @InjectRepository(PointOfSale)
+    private readonly posRepo: Repository<PointOfSale>,
     private readonly storage: StorageService,
   ) {}
 
@@ -34,12 +37,14 @@ export class MediaService {
     }
   }
 
-  async findByOwner(ownerType: MediaOwner, ownerId: string): Promise<Media[]> {
+  /** Photos d'un propriétaire ; `isCover` désigne la photo de l'entrée d'un point. */
+  async findByOwner(ownerType: MediaOwner, ownerId: string): Promise<(Media & { isCover: boolean })[]> {
     try {
-      return await this.repo.find({
-        where: { ownerType, ownerId, deletedAt: IsNull() },
-        order: { sortOrder: 'ASC' },
-      });
+      const [rows, pos] = await Promise.all([
+        this.repo.find({ where: { ownerType, ownerId, deletedAt: IsNull() }, order: { sortOrder: 'ASC', createdAt: 'ASC' } }),
+        ownerType === MediaOwner.POS ? this.posRepo.findOne({ where: { id: ownerId }, select: { id: true, coverMediaId: true } }) : null,
+      ]);
+      return rows.map((m) => Object.assign(m, { isCover: m.id === pos?.coverMediaId }));
     } catch (error) {
       this.logger.error(`Erreur récupération médias ${ownerType}/${ownerId}`, error);
       throw new InternalServerErrorException('Impossible de récupérer les médias.');
@@ -63,6 +68,7 @@ export class MediaService {
     ownerType: MediaOwner,
     ownerId: string,
     caller: User,
+    cover = false,
   ): Promise<Media> {
     try {
       const key = relative(this.storage.uploadDir, file.path).replace(/\\/g, '/');
@@ -86,6 +92,7 @@ export class MediaService {
 
       const saved = await this.repo.save(media);
       await this.audit(caller, 'media.upload', saved.id, null, { ownerType, ownerId, key });
+      if (cover && ownerType === MediaOwner.POS) await this.replaceCover(ownerId, saved.id, caller);
       return saved;
     } catch (error) {
       this.logger.error('Erreur lors de l\'upload du média', error);
@@ -118,12 +125,22 @@ export class MediaService {
       await this.storage.delete(media.originalKey);
       media.deletedAt = new Date();
       await this.repo.save(media);
+      await this.posRepo.update({ coverMediaId: id }, { coverMediaId: null });
       await this.audit(caller, 'media.delete', id, null, { ownerType: media.ownerType, ownerId: media.ownerId });
       return { message: 'Média supprimé avec succès.' };
     } catch (error) {
       if (error instanceof NotFoundException) throw error;
       this.logger.error(`Erreur suppression média ${id}`, error);
       throw new InternalServerErrorException('Impossible de supprimer ce média.');
+    }
+  }
+
+  /** La nouvelle photo de l'entrée est enregistrée avant de retirer l'ancienne : un échec ne laisse jamais le point sans photo. */
+  private async replaceCover(posId: string, mediaId: string, caller: User): Promise<void> {
+    const pos = await this.posRepo.findOne({ where: { id: posId }, select: { id: true, coverMediaId: true } });
+    await this.posRepo.update(posId, { coverMediaId: mediaId });
+    if (pos?.coverMediaId) {
+      await this.remove(pos.coverMediaId, caller).catch((e) => this.logger.warn(`Ancienne couverture non retirée (${posId})`, e));
     }
   }
 

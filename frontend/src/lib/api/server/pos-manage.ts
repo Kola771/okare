@@ -42,6 +42,8 @@ export async function updatePosInfo(posId: string, input: Omit<PosInfo, 'zoneNam
     landmark: input.landmark?.trim() || null, whatsappPhone: wa, callPhone: call,
     hasPublicPlace: input.hasPublicPlace, servesOnSite: input.servesOnSite, servesTakeaway: input.servesTakeaway,
     delivers: input.delivers, acceptsCash: input.acceptsCash, acceptsMomo: input.acceptsMomo,
+    // 409 VERSION_CONFLICT si quelqu'un a modifié la fiche depuis son ouverture.
+    version: input.version,
   };
   if (input.locationLat != null) body.locationLat = input.locationLat;
   if (input.locationLng != null) body.locationLng = input.locationLng;

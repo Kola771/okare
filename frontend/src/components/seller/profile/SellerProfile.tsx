@@ -43,8 +43,12 @@ export function SellerProfile({ home }: { home: VendorHome }) {
       <Panel title={`Ton agent OKARE : ${home.agentName ?? 'à venir'}`}
         sub="Ton agent peut t’aider à créer ou mettre à jour tes points de vente. Tu peux aussi lui envoyer ton menu sur WhatsApp.">
         <div className="flex flex-wrap gap-2">
-          <a href="tel:+2290190000003" className={btn.secondary}><Phone size={16} /> Appeler l’agent</a>
-          <a href="https://wa.me/2290190000003" target="_blank" rel="noopener noreferrer" className={btn.secondary}>WhatsApp de l’agent</a>
+          {home.agentPhone && (
+            <>
+              <a href={`tel:${home.agentPhone}`} className={btn.secondary}><Phone size={16} /> Appeler l’agent</a>
+              <a href={`https://wa.me/${home.agentPhone.replace(/\D/g, '')}`} target="_blank" rel="noopener noreferrer" className={btn.secondary}>WhatsApp de l’agent</a>
+            </>
+          )}
           <button type="button" className={`${btn.secondary} text-ardoise`} onClick={async () => { await logout(); router.push('/login'); }}>
             <LogOut size={16} /> Me déconnecter</button>
         </div>

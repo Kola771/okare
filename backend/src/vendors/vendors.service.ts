@@ -5,12 +5,28 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Vendor } from '@/entities/vendor.entity';
 import { User } from '@/entities/user.entity';
+import { AuditLog } from '@/entities/audit-log.entity';
+import { Neighborhood } from '@/entities/neighborhood.entity';
+import { PosStatus, PosType } from '@/entities/point-of-sale.entity';
+import { CatalogService } from '@/catalog/catalog.service';
+import { businessDate, daysInclusive } from '@/catalog/rules/time';
+import { PointsOfSaleService } from '@/points-of-sale/points-of-sale.service';
+import { ManagedPosService, type ManagedPos } from '@/points-of-sale/managed-pos.service';
 import { CreateVendorDto } from './dto/create-vendor.dto';
 import { UpdateVendorDto } from './dto/update-vendor.dto';
 import { ImportVendorRowDto } from './dto/import-vendor-row.dto';
+import { UpdateMyVendorDto } from './dto/update-my-vendor.dto';
+
+/** Accueil du vendeur (même forme que `VendorHome` dans frontend/src/lib/api/seller-dto.ts). */
+export interface VendorHome {
+  vendorId: string; displayName: string; contactName: string | null; agentName: string | null; agentPhone: string | null;
+  vendorAgeDays: number; contactsToday: number; contactsYesterday: number;
+  points: ManagedPos[]; isParticulier: boolean;
+  zones: { id: string; name: string; category: string; center: { lat: number; lng: number } | null; neighborhoods: string[]; points: string[] }[];
+}
 
 /**
  * Service CRUD pour la table "vendors" (vendeurs).
@@ -30,13 +46,80 @@ export class VendorsService {
     private readonly repo: Repository<Vendor>,
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
+    @InjectRepository(AuditLog)
+    private readonly auditRepo: Repository<AuditLog>,
+    @InjectRepository(Neighborhood)
+    private readonly neighborhoodRepo: Repository<Neighborhood>,
+    private readonly posService: PointsOfSaleService,
+    private readonly managed: ManagedPosService,
+    private readonly catalog: CatalogService,
   ) {}
+
+  /** Accueil du vendeur connecté. Un compte sans fiche reçoit une vue vide (« aucun point de vente »). */
+  async getMe(user: User): Promise<VendorHome> {
+    const vendor = await this.repo.findOne({ where: { userId: user.id } });
+    if (!vendor) {
+      return {
+        vendorId: '', displayName: user.fullName ?? 'Mon commerce', contactName: user.fullName, agentName: null, agentPhone: null,
+        vendorAgeDays: 0, contactsToday: 0, contactsYesterday: 0, points: [], isParticulier: false, zones: [],
+      };
+    }
+    const rows = (await this.posService.findByVendor(vendor.id)).filter((p) => p.status !== PosStatus.ARCHIVED);
+    rows.forEach((p) => { p.vendor = vendor; });
+    const neighborhoodIds = [...new Set(rows.map((p) => p.neighborhoodId).filter((n): n is string => !!n))];
+    const now = new Date();
+    const [points, agent, catalogZones, neighborhoods] = await Promise.all([
+      this.managed.build(rows, now),
+      vendor.followedById
+        ? this.userRepo.findOne({ where: { id: vendor.followedById }, select: { id: true, fullName: true, phone: true } })
+        : null,
+      rows.length ? this.catalog.getZones() : [],
+      neighborhoodIds.length ? this.neighborhoodRepo.find({ where: { id: In(neighborhoodIds) } }) : [],
+    ]);
+    const since = vendor.firstPublishedAt ?? rows.map((p) => p.createdAt).sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
+
+    return {
+      vendorId: vendor.id, displayName: vendor.displayName, contactName: vendor.contactName,
+      agentName: agent?.fullName ?? null, agentPhone: agent?.phone ?? null,
+      vendorAgeDays: since ? daysInclusive(businessDate(since), businessDate(now)) - 1 : 0,
+      contactsToday: points.reduce((n, p) => n + p.contactsToday, 0),
+      contactsYesterday: points.reduce((n, p) => n + p.contactsYesterday, 0),
+      points,
+      isParticulier: rows.some((p) => p.type === PosType.PARTICULIER),
+      zones: [...new Set(points.map((p) => p.zoneId))].map((zoneId) => {
+        const inZone = points.filter((p) => p.zoneId === zoneId);
+        const ids = new Set(inZone.map((p) => p.neighborhoodId));
+        return {
+          id: zoneId, name: inZone[0].zoneName, category: inZone[0].zoneCategory,
+          center: catalogZones.find((z) => z.id === zoneId)?.center ?? null,
+          neighborhoods: neighborhoods.filter((n) => ids.has(n.id)).map((n) => n.name),
+          points: inZone.map((p) => p.name),
+        };
+      }),
+    };
+  }
+
+  /** Le vendeur connecté modifie sa propre fiche. */
+  async updateMe(user: User, dto: UpdateMyVendorDto): Promise<{ ok: true }> {
+    const vendor = await this.repo.findOne({ where: { userId: user.id } });
+    if (!vendor) throw new NotFoundException("Ton compte n'est relié à aucune fiche vendeur.");
+    const before = { displayName: vendor.displayName, contactName: vendor.contactName };
+    if (dto.displayName !== undefined) vendor.displayName = dto.displayName.trim();
+    if (dto.contactName !== undefined) vendor.contactName = dto.contactName.trim() || null;
+    await this.repo.save(vendor);
+    await this.auditRepo.save(this.auditRepo.create({
+      actorId: user.id, actorRole: user.role, action: 'vendor.update', entityType: 'Vendor', entityId: vendor.id,
+      before, after: { displayName: vendor.displayName, contactName: vendor.contactName },
+    })).catch((e) => this.logger.warn('Audit log failed', e));
+    return { ok: true };
+  }
 
   /** Retourne tous les vendeurs actifs (non supprimés) triés par nom. ?q filtre par nom ou téléphone. */
   async findAll(q?: string): Promise<Vendor[]> {
     try {
       const qb = this.repo.createQueryBuilder('v')
-        .leftJoinAndSelect('v.user', 'user')
+        .leftJoin('v.user', 'user')
+        .addSelect(['user.id', 'user.fullName'])
         .where('v.deletedAt IS NULL')
         .orderBy('v.displayName', 'ASC');
       if (q?.trim()) {

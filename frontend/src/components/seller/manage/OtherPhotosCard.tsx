@@ -16,7 +16,7 @@ export function OtherPhotosCard({ posId, byTeam = false, coverId }: { posId: str
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
 
-  const others = (photos.data ?? []).slice(1);
+  const others = (photos.data ?? []).filter((p) => !p.isCover);
 
   async function add(files: FileList | null) {
     if (!files?.length) return;

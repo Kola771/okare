@@ -53,7 +53,6 @@ export function InfoForm({ posId, initial, canBeParticulier }: { posId: string; 
         <TextField label="Repère" value={v.landmark ?? ''} onChange={(e) => set({ landmark: e.target.value })} placeholder="ex. face à la station" />
         <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-encre">Présentation
           <textarea value={v.description ?? ''} onChange={(e) => set({ description: e.target.value.slice(0, 300) })} rows={3} className="rounded-[14px] border border-bordure-douce p-3 text-base font-normal" /></label>
-        <p className="m-0 text-xs text-ardoise">Photos de la façade et des plats : l’envoi sera branché avec l’API (une image par défaut est utilisée).</p>
       </Panel>
       <Panel title="Numéros et services">
         <PhoneField label="WhatsApp des commandes" value={v.whatsappPhone} onChange={(e) => set({ whatsappPhone: e.target.value })} error={errors.whatsappPhone} />

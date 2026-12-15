@@ -1,4 +1,7 @@
 import {
+  BadRequestException,
+  ForbiddenException,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -6,17 +9,34 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Not, Repository } from 'typeorm';
-import { PointOfSale } from '@/entities/point-of-sale.entity';
+import { randomInt } from 'crypto';
+import { Between, In, IsNull, Like, Not, Repository } from 'typeorm';
+import { PointOfSale, PosStatus, PosType } from '@/entities/point-of-sale.entity';
 import { AuditLog } from '@/entities/audit-log.entity';
 import { User } from '@/entities/user.entity';
+import { Vendor } from '@/entities/vendor.entity';
+import { distanceM } from '@/catalog/catalog.service';
+import { isAdmin } from '@/scope/scope.service';
 import { CreatePointOfSaleDto } from './dto/create-point-of-sale.dto';
 import { UpdatePointOfSaleDto } from './dto/update-point-of-sale.dto';
+import { CheckDuplicatesDto } from './dto/check-duplicates.dto';
+import { ModeratePosDto, type ModerationAction } from './dto/moderate-pos.dto';
+import { ManagedPosService, type ManagedPos } from './managed-pos.service';
+
+const QR_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const UNVERSIONED = new Set(['openingHours', 'holidayPolicy', 'hoursConfirmedAt', 'pricesCheckedAt']);
+const NEXT_STATUS: Record<ModerationAction, PosStatus> = {
+  hold: PosStatus.PENDING, publish: PosStatus.PUBLISHED, suspend: PosStatus.SUSPENDED,
+  reactivate: PosStatus.PUBLISHED, archive: PosStatus.ARCHIVED,
+};
+
+const slugify = (s: string): string =>
+  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 /**
  * Service CRUD pour la table "points_of_sale" (points de vente).
  *
- * - Vérifie l'unicité du slug et du QR code avant création/modification.
+ * - Génère un slug et un QR code uniques à la création.
  * - Soft delete : les POS ne sont jamais supprimés physiquement (deletedAt).
  * - Compatible PostgreSQL et MySQL via TypeORM.
  */
@@ -29,10 +49,12 @@ export class PointsOfSaleService {
     private readonly repo: Repository<PointOfSale>,
     @InjectRepository(AuditLog)
     private readonly auditRepo: Repository<AuditLog>,
+    private readonly managed: ManagedPosService,
   ) {}
 
-  /** Retourne les points de vente triés par nom, avec vendeur et zone. ?q filtre par nom. includeDeleted inclut les supprimés. */
-  async findAll(q?: string, includeDeleted = false): Promise<PointOfSale[]> {
+  /** Retourne les points de vente triés par nom, avec vendeur et zone. ?q filtre par nom. includeDeleted inclut les supprimés. zoneIds : zones de l'agent. */
+  async findAll(q?: string, includeDeleted = false, zoneIds: string[] | null = null): Promise<PointOfSale[]> {
+    if (zoneIds && !zoneIds.length) return [];
     try {
       const qb = this.repo.createQueryBuilder('pos')
         .leftJoinAndSelect('pos.vendor', 'vendor')
@@ -45,6 +67,7 @@ export class PointsOfSaleService {
       } else {
         qb.where('pos.deletedAt IS NULL');
       }
+      if (zoneIds) qb.andWhere('pos.zoneId IN (:...zoneIds)', { zoneIds });
       if (q?.trim()) {
         qb.andWhere('LOWER(pos.name) LIKE :q', { q: `%${q.trim().toLowerCase()}%` });
       }
@@ -56,10 +79,10 @@ export class PointsOfSaleService {
   }
 
   /** Retourne les points de vente d'un vendeur donné. */
-  async findByVendor(vendorId: string): Promise<PointOfSale[]> {
+  async findByVendor(vendorId: string, zoneIds: string[] | null = null): Promise<PointOfSale[]> {
     try {
       return await this.repo.find({
-        where: { vendorId },
+        where: { vendorId, ...(zoneIds ? { zoneId: In(zoneIds) } : {}) },
         order: { name: 'ASC' },
         relations: ['zone', 'zone.category', 'zone.city'],
       });
@@ -85,46 +108,117 @@ export class PointsOfSaleService {
     }
   }
 
-  /** Crée un nouveau point de vente après vérification de l'unicité slug + QR. */
+  /** Vue de gestion d'un point. */
+  async findManaged(id: string): Promise<ManagedPos> {
+    const [view] = await this.managed.build([await this.findOne(id)]);
+    return view;
+  }
+
+  /** Crée et publie un point de vente. Le slug et le QR code sont générés ici. */
   async create(dto: CreatePointOfSaleDto, caller: User): Promise<PointOfSale> {
     try {
-      await this.checkSlugUnique(dto.slug);
-      await this.checkQrCodeUnique(dto.qrCode);
+      if (!dto.vendorId) throw new BadRequestException('Vendeur obligatoire.');
+      await this.assertParticulierRule(dto.vendorId, dto.type);
 
-      const pos = this.repo.create({ ...dto, deliveryZoneIds: dto.deliveryZoneIds ?? [], createdById: caller.id });
+      const now = new Date();
+      const pos = this.repo.create({
+        ...dto,
+        slug: await this.uniqueSlug(dto.slug || dto.name),
+        qrCode: await this.uniqueQrCode(),
+        deliveryZoneIds: dto.deliveryZoneIds ?? [],
+        publishedAt: now,
+        consentById: caller.id,
+        createdById: caller.id,
+      });
       const saved = await this.repo.save(pos);
+      await this.repo.manager.update(Vendor, { id: dto.vendorId, firstPublishedAt: IsNull() }, { firstPublishedAt: now });
       await this.audit(caller, 'pos.create', saved.id, null, { name: saved.name, type: saved.type, slug: saved.slug });
       return saved;
     } catch (error) {
-      if (error instanceof ConflictException) throw error;
+      if (error instanceof HttpException) throw error;
       this.logger.error('Erreur lors de la création du point de vente', error);
       throw new InternalServerErrorException('Impossible de créer ce point de vente.');
     }
   }
 
-  /** Met à jour un point de vente. Vérifie l'unicité du slug si modifié. */
+  /**
+   * Met à jour un point de vente.
+   * `dto.version` (facultatif) : version lue par l'écran ; 409 VERSION_CONFLICT si la fiche a changé depuis.
+   */
   async update(id: string, dto: UpdatePointOfSaleDto, caller: User): Promise<PointOfSale> {
     try {
+      const { version, ...changes } = dto;
       const pos = await this.findOne(id);
+      if (version !== undefined && version !== pos.version) throw this.versionConflict();
+      if (changes.type && changes.type !== pos.type) await this.assertParticulierRule(pos.vendorId, changes.type, id);
+
       const before: Record<string, unknown> = {};
       const after: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(dto)) {
+      for (const [k, v] of Object.entries(changes)) {
         if (v !== undefined && (pos as any)[k] !== v) { before[k] = (pos as any)[k]; after[k] = v; }
       }
 
-      if (dto.slug && dto.slug !== pos.slug) {
-        await this.checkSlugUnique(dto.slug, id);
+      if (changes.slug && changes.slug !== pos.slug) {
+        await this.checkSlugUnique(changes.slug, id);
       }
 
-      await this.repo.update(id, { ...dto, updatedById: caller.id, version: pos.version + 1 } as any);
+      // Horaires et « prix vérifiés » ne changent pas la version : ils ne doivent pas bloquer le formulaire Informations.
+      const bump = Object.entries(changes).some(([k, v]) => v !== undefined && !UNVERSIONED.has(k));
+      const res = await this.repo.update(
+        { id, version: pos.version },
+        { ...changes, updatedById: caller.id, version: pos.version + (bump ? 1 : 0) } as any,
+      );
+      if (!res.affected) throw this.versionConflict();
       const updated = await this.findOne(id);
       if (Object.keys(after).length) await this.audit(caller, 'pos.update', id, before, after);
       return updated;
     } catch (error) {
-      if (error instanceof NotFoundException || error instanceof ConflictException) throw error;
+      if (error instanceof HttpException) throw error;
       this.logger.error(`Erreur lors de la modification du point de vente ${id}`, error);
       throw new InternalServerErrorException('Impossible de modifier ce point de vente.');
     }
+  }
+
+  /**
+   * Cycle de vie (OKARE_SPEC.md 12.7). Le droit de suspendre ou réactiver est vérifié par le contrôleur ;
+   * ici : un point suspendu ou archivé ne peut être remis en ligne que par un admin.
+   */
+  async moderate(id: string, dto: ModeratePosDto, caller: User): Promise<{ ok: true }> {
+    try {
+      const reason = dto.reason?.trim();
+      if (dto.action === 'suspend' && !reason) throw new BadRequestException('Motif obligatoire pour suspendre.');
+      const pos = await this.findOne(id);
+      const locked = pos.status === PosStatus.SUSPENDED || pos.status === PosStatus.ARCHIVED;
+      if (locked && !isAdmin(caller)) {
+        throw new ForbiddenException('Ce point est suspendu ou archivé : seul un admin peut changer son statut.');
+      }
+      const status = NEXT_STATUS[dto.action];
+      await this.repo.update(id, { status, updatedById: caller.id });
+      await this.audit(caller, `pos.${dto.action}`, id, { status: pos.status }, { status, ...(reason ? { reason } : {}) });
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      this.logger.error(`Erreur lors du changement de statut du point de vente ${id}`, error);
+      throw new InternalServerErrorException('Impossible de changer le statut de ce point de vente.');
+    }
+  }
+
+  /** Points avec le même WhatsApp, ou à moins de 50 m avec un nom proche. */
+  async checkDuplicates(dto: CheckDuplicatesDto): Promise<string[]> {
+    const delta = 0.0006; // un peu plus de 50 m : pré-filtre SQL, la distance exacte est calculée ensuite
+    const near = {
+      locationLat: Between(dto.lat - delta, dto.lat + delta),
+      locationLng: Between(dto.lng - delta, dto.lng + delta),
+    };
+    const rows = await this.repo.find({
+      where: dto.whatsappPhone ? [{ whatsappPhone: dto.whatsappPhone }, near] : near,
+      take: 100,
+    });
+    const start = slugify(dto.name).slice(0, 6);
+    return rows
+      .filter((p) => (!!dto.whatsappPhone && p.whatsappPhone === dto.whatsappPhone)
+        || (distanceM({ lat: p.locationLat, lng: p.locationLng }, dto) < 50 && slugify(p.name).includes(start)))
+      .map((p) => p.name);
   }
 
   /** Soft-delete un point de vente (renseigne deletedAt). */
@@ -167,10 +261,44 @@ export class PointsOfSaleService {
     if (existing) throw new ConflictException('Un point de vente avec ce slug existe déjà.');
   }
 
-  /** Vérifie que le QR code est unique. */
-  private async checkQrCodeUnique(qrCode: string): Promise<void> {
-    const existing = await this.repo.findOne({ where: { qrCode }, select: { id: true } });
-    if (existing) throw new ConflictException('Un point de vente avec ce QR code existe déjà.');
+  /** Slug libre : « chez-afi », sinon « chez-afi-2 »… Les points supprimés comptent (contrainte unique en base). */
+  private async uniqueSlug(name: string): Promise<string> {
+    const base = slugify(name).slice(0, 200) || 'point-de-vente';
+    const rows = await this.repo.find({ where: { slug: Like(`${base}%`) }, select: { id: true, slug: true }, withDeleted: true });
+    const taken = new Set(rows.map((r) => r.slug));
+    if (!taken.has(base)) return base;
+    let n = 2;
+    while (taken.has(`${base}-${n}`)) n += 1;
+    return `${base}-${n}`;
+  }
+
+  /** Code court sans caractères ambigus (OKARE_SPEC.md 12.6). */
+  private async uniqueQrCode(): Promise<string> {
+    for (;;) {
+      const code = Array.from({ length: 6 }, () => QR_ALPHABET[randomInt(QR_ALPHABET.length)]).join('');
+      if (!(await this.repo.exists({ where: { qrCode: code }, withDeleted: true }))) return code;
+    }
+  }
+
+  /** Un vendeur Particulier n'a qu'un seul point de vente (OKARE_SPEC.md 12.5). */
+  private async assertParticulierRule(vendorId: string, type: PosType, excludeId?: string): Promise<void> {
+    const others = await this.repo.find({
+      where: { vendorId, status: Not(PosStatus.ARCHIVED), ...(excludeId ? { id: Not(excludeId) } : {}) },
+      select: { id: true, type: true },
+    });
+    if (others.length && (type === PosType.PARTICULIER || others.some((p) => p.type === PosType.PARTICULIER))) {
+      throw new ConflictException({
+        code: 'PARTICULIER_SINGLE_POS',
+        message: "Un vendeur Particulier n'a qu'un seul point de vente.",
+      });
+    }
+  }
+
+  private versionConflict(): ConflictException {
+    return new ConflictException({
+      code: 'VERSION_CONFLICT',
+      message: "Cette fiche a été modifiée par quelqu'un d'autre. Recharge la page avant d'enregistrer.",
+    });
   }
 
   private async audit(actor: User, action: string, entityId: string, before: unknown, after: unknown): Promise<void> {

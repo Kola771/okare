@@ -13,9 +13,11 @@ import { CreateDishDto } from './dto/create-dish.dto';
 import { UpdateDishDto } from './dto/update-dish.dto';
 import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
 import { RolesGuard } from '@/auth/guards/roles.guard';
+import { ScopeService } from '@/scope/scope.service';
 import { Roles } from '@/auth/decorators/roles.decorator';
 import { CurrentUser } from '@/auth/decorators/current-user.decorator';
 import { Role, User } from '@/entities/user.entity';
+import { Dish } from '@/entities/dish.entity';
 
 /**
  * CRUD Plats — /api/v1/dishes
@@ -30,7 +32,14 @@ import { Role, User } from '@/entities/user.entity';
 @Controller('dishes')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class DishesController {
-  constructor(private readonly dishesService: DishesService) {}
+  constructor(
+    private readonly dishesService: DishesService,
+    private readonly scope: ScopeService,
+  ) {}
+
+  private assertDish(user: User, id: string) {
+    return this.scope.assertPosOf(user, Dish, id, 'dish.manage', 'Plat introuvable.');
+  }
 
   /** Liste tous les plats — réservé aux admins. */
   @Get()
@@ -42,39 +51,44 @@ export class DishesController {
   /** Récupère les plats d'un point de vente. */
   @Get('pos/:posId')
   @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.VENDOR, Role.SUPER_ADMIN)
-  findByPos(@Param('posId') posId: string) {
+  async findByPos(@Param('posId') posId: string, @CurrentUser() user: User) {
+    await this.scope.assertPos(user, posId, 'dish.manage');
     return this.dishesService.findByPos(posId);
   }
 
   /** Récupère un plat par son UUID. */
   @Get(':id')
   @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.VENDOR, Role.SUPER_ADMIN)
-  findOne(@Param('id') id: string) {
+  async findOne(@Param('id') id: string, @CurrentUser() user: User) {
+    await this.assertDish(user, id);
     return this.dishesService.findOne(id);
   }
 
   /** Crée un nouveau plat. Enregistre le créateur. */
   @Post()
   @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.VENDOR, Role.SUPER_ADMIN)
-  create(@Body() dto: CreateDishDto, @CurrentUser() user: User) {
+  async create(@Body() dto: CreateDishDto, @CurrentUser() user: User) {
+    await this.scope.assertPos(user, dto.posId, 'dish.manage');
     return this.dishesService.create(dto, user);
   }
 
   /** Modifie un plat existant. */
   @Patch(':id')
   @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.VENDOR, Role.SUPER_ADMIN)
-  update(
+  async update(
     @Param('id') id: string,
     @Body() dto: UpdateDishDto,
     @CurrentUser() user: User,
   ) {
+    await this.assertDish(user, id);
     return this.dishesService.update(id, dto, user);
   }
 
   /** Supprime un plat (soft delete). */
   @Delete(':id')
-  @Roles(Role.ADMIN, Role.SUPER_ADMIN)
-  remove(@Param('id') id: string, @CurrentUser() user: User) {
+  @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.VENDOR, Role.SUPER_ADMIN)
+  async remove(@Param('id') id: string, @CurrentUser() user: User) {
+    await this.assertDish(user, id);
     return this.dishesService.remove(id, user);
   }
 }

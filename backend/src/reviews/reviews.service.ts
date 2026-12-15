@@ -30,11 +30,14 @@ export class ReviewsService {
   /** Retourne tous les avis d'un point de vente, les plus récents en premier. */
   async findByPos(posId: string): Promise<Review[]> {
     try {
-      return await this.repo.find({
-        where: { posId },
-        order: { createdAt: 'DESC' },
-        relations: ['user'],
-      });
+      // Seul le nom du client est renvoyé, jamais son téléphone ni son e-mail.
+      return await this.repo
+        .createQueryBuilder('r')
+        .leftJoin('r.user', 'user')
+        .addSelect(['user.id', 'user.fullName'])
+        .where('r.posId = :posId', { posId })
+        .orderBy('r.createdAt', 'DESC')
+        .getMany();
     } catch (error) {
       this.logger.error(`Erreur récupération avis POS ${posId}`, error);
       throw new InternalServerErrorException('Impossible de récupérer les avis.');
@@ -44,10 +47,13 @@ export class ReviewsService {
   /** Récupère un avis par son UUID avec ses relations. */
   async findOne(id: string): Promise<Review> {
     try {
-      const review = await this.repo.findOne({
-        where: { id },
-        relations: ['pointOfSale', 'user'],
-      });
+      const review = await this.repo
+        .createQueryBuilder('r')
+        .leftJoinAndSelect('r.pointOfSale', 'pos')
+        .leftJoin('r.user', 'user')
+        .addSelect(['user.id', 'user.fullName'])
+        .where('r.id = :id', { id })
+        .getOne();
       if (!review) throw new NotFoundException('Avis introuvable.');
       return review;
     } catch (error) {
@@ -86,9 +92,9 @@ export class ReviewsService {
         review.vendorRepliedById = userId;
       }
       if (dto.status !== undefined) {
+        if (dto.status !== review.status) review.hiddenById = userId;
         review.status = dto.status;
         if (dto.hiddenReason) review.hiddenReason = dto.hiddenReason;
-        if (dto.status !== review.status) review.hiddenById = userId;
       }
 
       return await this.repo.save(review);

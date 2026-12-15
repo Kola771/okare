@@ -5,11 +5,22 @@
 >
 > **Légende** : ✅ = endpoint CRUD existant · 🔧 = existe mais à adapter/enrichir · ❌ = endpoint manquant à créer
 >
-> **Date** : 30/11/2026 · **Dernière mise à jour** : 14/12/2026
+> **Date** : 30/11/2026 · **Dernière mise à jour** : 15/12/2026
 
 ---
 
 ## Changelog
+
+### Branche `feat/vendor-space` — Espace vendeur, étapes 1 à 5 (15/12/2026)
+
+- **Périmètre** (`backend/src/scope/`) : le vendeur n'agit que sur ses points, l'agent que sur ceux de ses zones. Appliqué aux points, plats, plats du jour, exceptions d'horaires, photos, avis, statistiques, contacts et liens de partage. **Reste à faire** : paiements, commandes, abonnements, liste d'attente.
+- **Comptes** : `passwordHash` et `totpSecret` ne sont plus jamais chargés par défaut, donc plus renvoyés par l'API.
+- **Avis** : masquer ou republier demande `review.moderate` (admins).
+- **Vendeur** : `GET /vendors/me`, `PATCH /vendors/me`, `GET /points-of-sale/:id/managed`.
+- **Points** : `POST /points-of-sale/check-duplicates`, `POST /points-of-sale/:id/moderate`, contrôle de version, slug et QR code générés par l'API.
+- **Menu** : 3 plats du jour au plus, un plat supprimé peut être recréé, une modification du menu met à jour `pricesCheckedAt`.
+- **Photos** : photo de l'entrée distincte des autres ; les photos envoyées s'affichent côté client (le catalogue lisait une variante jamais créée).
+- **Encore fictif** : avis (2.11), statistiques et partage (2.10), enregistrement des contacts.
 
 ### `integration-staging` — Catalog, maintenance, perf (11–14/12/2026)
 
@@ -307,7 +318,7 @@ Voir **section 0 — AUTH** ci-dessus.
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getVendorMe` | `GET /api/v1/vendors/me` | ❌ | **Créer** : retourne `VendorHome` = infos vendeur + ses points (enrichis : openStatus, contacts7d, contacts30, qrScans7d, dishCount, rating, special) + contacts today/yesterday + zones. Vue composée à partir de `vendors` + `points_of_sale` + `pos_daily_stats` + `zones` + `neighborhoods`. |
+| `getVendorMe` | `GET /api/v1/vendors/me` | ✅ INTÉGRÉ | Retourne `VendorHome` (fiche, points enrichis, contacts du jour et de la veille, zones, téléphone de l'agent). Vue vide si le compte n'a pas de fiche vendeur. |
 
 **Adaptations** :
 - `VendorHome` est la vue la plus riche. Le vendeur est identifié par `vendor.userId = currentUser.id`.
@@ -330,8 +341,8 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 |---|---|---|---|
 | `getZones` | `GET /api/v1/catalog/zones` | ✅ INTÉGRÉ | Endpoint public dans `CatalogController.getZones`. Retourne zones actives avec centre calculé et quartiers. Frontend branché (`backendEnabled()`). |
 | `locate` | `GET /api/v1/catalog/locate?lat=&lng=` | ✅ INTÉGRÉ | Endpoint public dans `CatalogController.locate`. Retourne la zone la plus proche (distance au centre). Frontend branché (`backendEnabled()`). |
-| `checkDuplicates` | `POST /api/v1/points-of-sale/check-duplicates` | ❌ | **Créer** : cherche les POS proches (<50m) ou avec le même WhatsApp. |
-| `createPos` | `POST /api/v1/points-of-sale` + `POST /api/v1/media/upload/POS/:id` | ✅ INTÉGRÉ | Appelle l'API, génère slug/QR côté frontend, résout la zone depuis `GET /zones`, upload des photos en multipart. `vendorId` requis (passé depuis la fiche vendeur). |
+| `checkDuplicates` | `POST /api/v1/points-of-sale/check-duplicates` | ✅ INTÉGRÉ | Points avec le même WhatsApp, ou à moins de 50 m avec un nom proche. Simple avertissement. |
+| `createPos` | `POST /api/v1/points-of-sale` + `POST /api/v1/media/upload/POS/:id` | ✅ INTÉGRÉ | Slug unique et QR code générés par l'API. Vendeur : fiche retrouvée à partir du compte ; équipe : `vendorId` obligatoire. Un Particulier n'a qu'un point (409 `PARTICULIER_SINGLE_POS`). Façade envoyée avec `?cover=1`. |
 | `getDishCategories` | `GET /api/v1/dish-categories` | ✅ | Fait : public, ne retourne que `isActive = true`. |
 
 ---
@@ -342,7 +353,7 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getManagedPos` | `GET /api/v1/points-of-sale/:id/managed` | ❌ | **Créer** : retourne `ManagedPos` (toutes les infos de gestion : openStatus, contacts 7j/30j, QR scans 7j, plat du jour, horaires, note, todayOverride, dishCount…). Vue composée. |
+| `getManagedPos` | `GET /api/v1/points-of-sale/:id/managed` | ✅ INTÉGRÉ | Vue composée par `ManagedPosService`. `qrScans7d` reste à 0 tant que `pos_daily_stats` n'est pas alimentée. |
 
 ---
 
@@ -353,9 +364,10 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
 | `getPosInfo` | `GET /api/v1/points-of-sale/:id` | ✅ | Vérifier que les champs correspondent à `PosInfo` (name, type, description, landmark, whatsappPhone, callPhone, hasPublicPlace, services, version, zoneName, neighborhood). |
-| `updatePosInfo` | `PATCH /api/v1/points-of-sale/:id` | ✅ | **Ajouter** contrôle de version (`input.version !== pos.version → 409`). |
-| `deletePos` | `DELETE /api/v1/points-of-sale/:id` | ✅ | Existe (soft-delete). |
-| Photos (cover, add, remove) | `GET/POST/DELETE /api/v1/media/…` | 🔧 | CRUD media existe. Adapter pour filtrer par `ownerType + ownerId + kind`. |
+| `updatePosInfo` | `PATCH /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Contrôle de version : 409 `VERSION_CONFLICT` si la fiche a changé. Le statut ne passe plus par cette route. |
+| `deletePos` | `DELETE /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Suppression douce, ouverte au vendeur du point et à l'agent de la zone. |
+| `moderatePos` | `POST /api/v1/points-of-sale/:id/moderate` | ✅ INTÉGRÉ | `hold`, `publish`, `archive` ; `suspend` (motif obligatoire) et `reactivate` réservés aux admins. |
+| Photos (cover, add, remove) | `GET/POST/DELETE /api/v1/media/…` | ✅ INTÉGRÉ | `?cover=1` à l'envoi : photo de l'entrée (`coverMediaId`). `isCover` la distingue des autres photos. |
 
 ---
 
@@ -368,7 +380,7 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 | `getMenu` | `GET /api/v1/dishes/pos/:posId` + `GET /daily-specials/pos/:posId/date/:date` + `GET /dish-categories` | ✅ INTÉGRÉ | Compose `MenuDish[]` depuis 3 appels API (plats + specials today/yesterday + catégories pour `illustrationKey`). |
 | `saveDish` | `POST/PATCH /api/v1/dishes` + `POST/DELETE /api/v1/daily-specials` | ✅ INTÉGRÉ | Crée/modifie le plat puis gère `isSpecial` via daily-specials et `soldOutOn` via le DTO. |
 | `dishAction` | `PATCH/DELETE /api/v1/dishes/:id` + `POST/DELETE /api/v1/daily-specials` | ✅ INTÉGRÉ | Compose les bonnes requêtes selon l'action (publish, hold, sold-out, back-in-stock, delete, special-on, special-off). |
-| `repeatYesterdaySpecials` | `GET /api/v1/daily-specials/pos/:posId/date/:date` + `POST /api/v1/daily-specials` | ✅ INTÉGRÉ | Lit les specials d'hier, crée ceux d'aujourd'hui (max 3). |
+| `repeatYesterdaySpecials` | `GET /api/v1/daily-specials/pos/:posId/date/:date` + `POST /api/v1/daily-specials` | ✅ INTÉGRÉ | Reprend les plats d'hier encore au menu, dans la limite de 3 par jour (limite vérifiée aussi par l'API). |
 | `markPricesChecked` | `PATCH /api/v1/points-of-sale/:id` (body `{pricesCheckedAt}`) | ✅ INTÉGRÉ | Envoie `pricesCheckedAt: new Date().toISOString()` via le DTO existant. |
 
 ---
@@ -429,7 +441,7 @@ Lecture seule — utilise `getManagedPos` qui retourne `qrCode`. Pas d'appel API
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `updateVendorProfile` | `PATCH /api/v1/vendors/me` | ❌ | **Créer** : met à jour `displayName` et `contactName` du vendeur lié au compte connecté. |
+| `updateVendorProfile` | `PATCH /api/v1/vendors/me` | ✅ INTÉGRÉ | Met à jour `displayName` et `contactName` de sa propre fiche. |
 
 ---
 
@@ -746,15 +758,15 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 ### P2 — Espace vendeur
 | # | Endpoint | Type |
 |---|----------|------|
-| 17 | `GET /vendors/me` | ❌ créer |
-| 18 | `PATCH /vendors/me` | ❌ créer |
-| 19 | `GET /points-of-sale/:id/managed` | ❌ créer |
+| 17 | `GET /vendors/me` | ✅ fait |
+| 18 | `PATCH /vendors/me` | ✅ fait |
+| 19 | `GET /points-of-sale/:id/managed` | ✅ fait |
 | 20 | `GET /points-of-sale/:id/stats` (agrégé) | ❌ créer |
-| 21 | `POST /points-of-sale/check-duplicates` | ❌ créer |
-| 22 | `POST /dishes/:id/action` | ❌ créer |
-| 23 | `POST /points-of-sale/:id/repeat-specials` | ❌ créer |
-| 24 | `PATCH /points-of-sale/:id/prices-checked` | ❌ créer |
-| 25 | `PUT /points-of-sale/:id/day-status` | ❌ créer |
+| 21 | `POST /points-of-sale/check-duplicates` | ✅ fait |
+| 22 | `POST /dishes/:id/action` | ✅ couvert par `PATCH/DELETE /dishes/:id` + `/daily-specials` |
+| 23 | `POST /points-of-sale/:id/repeat-specials` | ✅ couvert par `/daily-specials` |
+| 24 | `PATCH /points-of-sale/:id/prices-checked` | ✅ couvert par `PATCH /points-of-sale/:id` |
+| 25 | `PUT /points-of-sale/:id/day-status` | ✅ couvert par `/pos-day-overrides` |
 | 26 | `POST /claim-requests/claim-code` | ❌ créer |
 | 27 | `POST /claim-requests/by-code` | ❌ créer |
 | 28 | `POST /claim-requests/by-phone` | ❌ créer |
@@ -805,15 +817,15 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 
 ---
 
-## Compteur final (mis à jour 14/12/2026)
+## Compteur final (mis à jour 15/12/2026)
 
 | Catégorie | ❌ Créer | 🔧 Adapter | ✅ Fait |
 |---|---|---|---|
 | Auth (P0) | 1 | 5 | — |
 | Catalog public (P1) | 3 | — | 7 |
-| Vendeur (P2) | 13 | — | — |
+| Vendeur (P2) | 5 | — | 8 |
 | Client enrichi (P3) | 3 | — | — |
 | Dashboard admin (P4) | 6 | 1 | 9 |
 | CRUDs existants | — | 6 | 8 |
 | Maintenance | — | — | 2 |
-| **Total** | **26** | **12** | **26** |
+| **Total** | **18** | **12** | **34** |

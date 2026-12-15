@@ -11,6 +11,7 @@ import { StatsShareLinksService } from './stats-share-links.service';
 import { CreateStatsShareLinkDto } from './dto/create-stats-share-link.dto';
 import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
 import { RolesGuard } from '@/auth/guards/roles.guard';
+import { ScopeService } from '@/scope/scope.service';
 import { Roles } from '@/auth/decorators/roles.decorator';
 import { CurrentUser } from '@/auth/decorators/current-user.decorator';
 import { Role, User } from '@/entities/user.entity';
@@ -23,11 +24,15 @@ import { Role, User } from '@/entities/user.entity';
 @Controller('stats-share-links')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class StatsShareLinksController {
-  constructor(private readonly service: StatsShareLinksService) {}
+  constructor(
+    private readonly service: StatsShareLinksService,
+    private readonly scope: ScopeService,
+  ) {}
 
   @Get('pos/:posId')
   @Roles(Role.VENDOR, Role.ADMIN, Role.SUPER_ADMIN)
-  findByPos(@Param('posId') posId: string) {
+  async findByPos(@Param('posId') posId: string, @CurrentUser() user: User) {
+    await this.scope.assertPos(user, posId, 'stats.share');
     return this.service.findByPos(posId);
   }
 
@@ -38,13 +43,16 @@ export class StatsShareLinksController {
 
   @Post()
   @Roles(Role.VENDOR, Role.ADMIN, Role.SUPER_ADMIN)
-  create(@Body() dto: CreateStatsShareLinkDto, @CurrentUser() user: User) {
+  async create(@Body() dto: CreateStatsShareLinkDto, @CurrentUser() user: User) {
+    await this.scope.assertPos(user, dto.posId, 'stats.share');
     return this.service.create(dto, user.id);
   }
 
   @Patch(':token/revoke')
   @Roles(Role.VENDOR, Role.ADMIN, Role.SUPER_ADMIN)
-  revoke(@Param('token') token: string) {
+  async revoke(@Param('token') token: string, @CurrentUser() user: User) {
+    const link = await this.service.findByToken(token);
+    await this.scope.assertPos(user, link.posId, 'stats.share');
     return this.service.revoke(token);
   }
 }

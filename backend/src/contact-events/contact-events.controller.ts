@@ -10,9 +10,11 @@ import { ContactEventsService } from './contact-events.service';
 import { CreateContactEventDto } from './dto/create-contact-event.dto';
 import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
 import { RolesGuard } from '@/auth/guards/roles.guard';
+import { ScopeService } from '@/scope/scope.service';
 import { Roles } from '@/auth/decorators/roles.decorator';
 import { CurrentUser } from '@/auth/decorators/current-user.decorator';
 import { Role, User } from '@/entities/user.entity';
+import { ContactEvent } from '@/entities/contact-event.entity';
 
 /**
  * CRUD — /api/v1/contact-events
@@ -22,11 +24,15 @@ import { Role, User } from '@/entities/user.entity';
 @Controller('contact-events')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class ContactEventsController {
-  constructor(private readonly service: ContactEventsService) {}
+  constructor(
+    private readonly service: ContactEventsService,
+    private readonly scope: ScopeService,
+  ) {}
 
   @Get('pos/:posId')
   @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.VENDOR, Role.SUPER_ADMIN)
-  findByPos(@Param('posId') posId: string) {
+  async findByPos(@Param('posId') posId: string, @CurrentUser() user: User) {
+    await this.scope.assertPos(user, posId, 'pos.stats.read');
     return this.service.findByPos(posId);
   }
 
@@ -38,7 +44,8 @@ export class ContactEventsController {
 
   @Get(':id')
   @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.SUPER_ADMIN)
-  findOne(@Param('id') id: string) {
+  async findOne(@Param('id') id: string, @CurrentUser() user: User) {
+    await this.scope.assertPosOf(user, ContactEvent, id, 'pos.stats.read', 'Contact introuvable.');
     return this.service.findOne(id);
   }
 

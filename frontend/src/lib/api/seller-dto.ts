@@ -41,6 +41,7 @@ export interface VendorHome {
   displayName: string;
   contactName: string | null;
   agentName: string | null;
+  agentPhone: string | null;
   vendorAgeDays: number;
   contactsToday: number;
   contactsYesterday: number;

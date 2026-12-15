@@ -15,12 +15,16 @@ import {
 } from 'class-validator';
 import {
   PosType,
-  PosStatus,
   HolidayPolicy,
 } from '@/entities/point-of-sale.entity';
 
 /** DTO pour modifier un point de vente. Tous les champs sont optionnels (mise à jour partielle). */
 export class UpdatePointOfSaleDto {
+  /** Version lue par l'écran : refus 409 si la fiche a changé entre-temps. Le statut se change par POST /:id/moderate. */
+  @IsInt()
+  @IsOptional()
+  version?: number;
+
   @IsString()
   @MaxLength(255)
   @IsOptional()
@@ -38,10 +42,6 @@ export class UpdatePointOfSaleDto {
   @IsEnum(PosType)
   @IsOptional()
   type?: PosType;
-
-  @IsEnum(PosStatus)
-  @IsOptional()
-  status?: PosStatus;
 
   @IsUUID('4')
   @IsOptional()
@@ -130,10 +130,6 @@ export class UpdatePointOfSaleDto {
   @IsBoolean()
   @IsOptional()
   acceptsMomo?: boolean;
-
-  @IsUUID('4')
-  @IsOptional()
-  coverMediaId?: string;
 
   @IsString()
   @IsOptional()
