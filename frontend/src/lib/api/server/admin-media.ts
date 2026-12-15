@@ -12,7 +12,7 @@ import { newId } from './mock/runtime';
 import { requireTeam } from './mock/team';
 
 const UPLOAD_ROOT = (process.env.OKARE_API_URL ?? '').replace(/\/api\/v1\/?$/, '') + '/uploads';
-interface MediaApiRow { id: string; ownerType: string; ownerId: string; variants: Record<string, string>; status: string; rejectionReason: string | null; createdAt: string }
+interface MediaApiRow { id: string; ownerType: string; ownerId: string; variants: Record<string, string>; status: string; rejectionReason: string | null; createdAt: string; /** Photo de l'entrée d'un point. */ isCover?: boolean }
 
 export type MediaState = 'READY' | 'PROCESSING' | 'REJECTED';
 
@@ -119,8 +119,8 @@ export function assignMedia(id: string, posId: string, kind: 'FACADE' | 'OTHER')
 /* API réelle — photos d'un point de vente                            */
 /* ------------------------------------------------------------------ */
 
-export async function addPosPhoto(posId: string, _kind: 'FACADE' | 'OTHER', dataUrl: string, fileName = 'photo.jpg', _byTeam = false): Promise<{ id: string; review: boolean }> {
-  const result = await apiUpload<{ id: string }>(`/media/upload/POS/${posId}`, dataUrl, fileName);
+export async function addPosPhoto(posId: string, kind: 'FACADE' | 'OTHER', dataUrl: string, fileName = 'photo.jpg', _byTeam = false): Promise<{ id: string; review: boolean }> {
+  const result = await apiUpload<{ id: string }>(`/media/upload/POS/${posId}${kind === 'FACADE' ? '?cover=1' : ''}`, dataUrl, fileName);
   return { id: result.id, review: false };
 }
 
@@ -147,25 +147,25 @@ export function coverOf(posId: string): { src: string; pending: boolean } | null
 
 export async function getPosCover(posId: string): Promise<{ src: string; pending: boolean } | null> {
   const photos = await api<MediaApiRow[]>(`/media/owner/POS/${posId}`).catch(() => []);
-  const cover = photos.find((m) => m.status === 'READY');
+  const cover = photos.find((m) => m.isCover && m.status === 'READY');
   if (!cover?.variants?.medium) return null;
   return { src: `${UPLOAD_ROOT}/${cover.variants.medium}`, pending: false };
 }
 
 export async function removePosCover(posId: string): Promise<{ ok: true }> {
   const photos = await api<MediaApiRow[]>(`/media/owner/POS/${posId}`).catch(() => []);
-  const cover = photos.find((m) => m.status === 'READY');
+  const cover = photos.find((m) => m.isCover && m.status === 'READY');
   if (cover) await api(`/media/${cover.id}`, { method: 'DELETE' });
   return { ok: true };
 }
 
-export interface PosPhoto { id: string; src: string }
+export interface PosPhoto { id: string; src: string; isCover: boolean }
 
 export async function getPosPhotos(posId: string): Promise<PosPhoto[]> {
   const photos = await api<MediaApiRow[]>(`/media/owner/POS/${posId}`).catch(() => []);
   return photos
     .filter((m) => m.status === 'READY' && m.variants?.medium)
-    .map((m) => ({ id: m.id, src: `${UPLOAD_ROOT}/${m.variants.medium}` }));
+    .map((m) => ({ id: m.id, src: `${UPLOAD_ROOT}/${m.variants.medium}`, isCover: !!m.isCover }));
 }
 
 export async function removePosPhoto(mediaId: string): Promise<{ ok: true }> {

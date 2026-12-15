@@ -39,7 +39,7 @@ export function ReportsScreen() {
       <PageHead title="Signalements" sub="Fraude et santé : masquage immédiat. Autres motifs : vérification par l’équipe." />
       <FilterChips value={f} onChange={setF} options={[['open', `Ouverts (${list.data.filter((r) => r.status === 'OPEN').length})`], ['FRAUD', 'Fraude'], ['FOOD_SAFETY', 'Santé'],
         ['CLOSED_TODAY', 'Fermé aujourd’hui'], ['WRONG_PRICE', 'Prix'], ['NO_ANSWER', 'Pas de réponse'], ['done', 'Traités']]} />
-      <div className="grid gap-4 xl:grid-cols-[3fr_2fr]">
+      <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
         {/* Mobile : cartes */}
         <div className="flex flex-col gap-3 md:hidden">
           {rows.length ? rows.map((r) => (

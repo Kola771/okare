@@ -32,7 +32,8 @@ export class User {
   @Column({ type: 'varchar', length: 255, nullable: true, unique: true })
   googleSub!: string | null;
 
-  @Column({ type: 'text', nullable: true })
+  /** Jamais chargé par défaut, donc jamais renvoyé par l'API. Le demander avec addSelect (voir AuthService.login). */
+  @Column({ type: 'text', nullable: true, select: false })
   passwordHash!: string | null;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
@@ -66,7 +67,8 @@ export class User {
   @Column({ type: 'timestamp', nullable: true })
   phoneVerifiedAt!: Date | null;
 
-  @Column({ type: 'text', nullable: true })
+  /** Jamais chargé par défaut, comme passwordHash. */
+  @Column({ type: 'text', nullable: true, select: false })
   totpSecret!: string | null;
 
   @Column({ type: 'timestamp', nullable: true })

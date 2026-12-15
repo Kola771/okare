@@ -2,98 +2,102 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  ConflictException,
   InternalServerErrorException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { ClaimRequest } from '@/entities/claim-request.entity';
+import { In, Repository } from 'typeorm';
+import { ClaimRequest, ClaimStatus } from '@/entities/claim-request.entity';
+import { User, Role } from '@/entities/user.entity';
+import { PointOfSale } from '@/entities/point-of-sale.entity';
+import { Vendor } from '@/entities/vendor.entity';
 import { CreateClaimRequestDto } from './dto/create-claim-request.dto';
 import { ReviewClaimDto } from './dto/review-claim.dto';
 
-/** Durée de validité d'un code de rattachement en heures. */
 const CLAIM_EXPIRY_HOURS = 72;
 
-/**
- * Service CRUD pour la table "claim_requests" (demandes de rattachement vendeur).
- *
- * - Un vendeur ou un admin envoie un code de rattachement (6 chiffres, valable 72 h).
- * - Le vendeur saisit le code ou fait une demande ; l'admin accepte/refuse.
- * - Workflow : PENDING → APPROVED / REJECTED.
- */
+export interface AdminClaimRow {
+  id: string; status: string; createdAt: string; byCode: boolean;
+  vendor: { id: string; name: string; contactName: string | null; phone: string; points: string[] };
+  requester: { name: string; phone: string }; samePhone: boolean; reviewedBy: string | null;
+}
+
 @Injectable()
 export class ClaimRequestsService {
   private readonly logger = new Logger(ClaimRequestsService.name);
 
   constructor(
-    @InjectRepository(ClaimRequest)
-    private readonly repo: Repository<ClaimRequest>,
+    @InjectRepository(ClaimRequest) private readonly repo: Repository<ClaimRequest>,
+    @InjectRepository(User) private readonly userRepo: Repository<User>,
+    @InjectRepository(PointOfSale) private readonly posRepo: Repository<PointOfSale>,
   ) {}
 
-  /** Retourne toutes les demandes de rattachement, les plus récentes en premier. */
+  /** Liste enrichie pour le dashboard admin (format AdminClaimRow). */
+  async findAllForAdmin(): Promise<AdminClaimRow[]> {
+    const claims = await this.repo.find({ order: { createdAt: 'DESC' }, relations: ['vendor'] });
+    if (!claims.length) return [];
+    const userIds = [...new Set(claims.flatMap((c) => [c.userId, c.reviewedById]).filter(Boolean))] as string[];
+    const vendorIds = [...new Set(claims.map((c) => c.vendorId))];
+    const users = userIds.length ? await this.userRepo.findBy({ id: In(userIds) }) : [];
+    const points = vendorIds.length ? await this.posRepo.findBy({ vendorId: In(vendorIds) }) : [];
+    const userMap = new Map(users.map((u) => [u.id, u]));
+    return claims
+      .filter((c) => c.vendor)
+      .map((c) => {
+        const req = userMap.get(c.userId);
+        const rev = c.reviewedById ? userMap.get(c.reviewedById) : null;
+        return {
+          id: c.id, status: c.status, createdAt: c.createdAt.toISOString(), byCode: !!c.code,
+          vendor: { id: c.vendor.id, name: c.vendor.displayName, contactName: c.vendor.contactName,
+            phone: c.vendor.contactPhone, points: points.filter((p) => p.vendorId === c.vendorId).map((p) => p.name) },
+          requester: { name: req?.fullName ?? 'Client', phone: req?.phone ?? '—' },
+          samePhone: !!req?.phone && req.phone === c.vendor.contactPhone,
+          reviewedBy: rev?.fullName ?? null,
+        };
+      }).sort((a, b) => (a.status === 'PENDING' ? 0 : 1) - (b.status === 'PENDING' ? 0 : 1) || b.createdAt.localeCompare(a.createdAt));
+  }
+
   async findAll(): Promise<ClaimRequest[]> {
-    try {
-      return await this.repo.find({
-        order: { createdAt: 'DESC' },
-        relations: ['vendor'],
-      });
-    } catch (error) {
-      this.logger.error('Erreur récupération demandes', error);
-      throw new InternalServerErrorException('Impossible de récupérer les demandes.');
-    }
+    return this.repo.find({ order: { createdAt: 'DESC' }, relations: ['vendor'] });
   }
 
-  /** Retourne uniquement les demandes en attente de traitement. */
   async findPending(): Promise<ClaimRequest[]> {
-    try {
-      return await this.repo.find({
-        where: { status: 'PENDING' as any },
-        order: { createdAt: 'DESC' },
-        relations: ['vendor'],
-      });
-    } catch (error) {
-      this.logger.error('Erreur récupération demandes en attente', error);
-      throw new InternalServerErrorException('Impossible de récupérer les demandes.');
-    }
+    return this.repo.find({ where: { status: ClaimStatus.PENDING }, order: { createdAt: 'DESC' }, relations: ['vendor'] });
   }
 
-  /** Récupère une demande par son UUID. */
   async findOne(id: string): Promise<ClaimRequest> {
-    try {
-      const claim = await this.repo.findOne({ where: { id }, relations: ['vendor'] });
-      if (!claim) throw new NotFoundException('Demande introuvable.');
-      return claim;
-    } catch (error) {
-      if (error instanceof NotFoundException) throw error;
-      this.logger.error(`Erreur récupération demande ${id}`, error);
-      throw new InternalServerErrorException('Impossible de récupérer cette demande.');
-    }
+    const claim = await this.repo.findOne({ where: { id }, relations: ['vendor'] });
+    if (!claim) throw new NotFoundException('Demande introuvable.');
+    return claim;
   }
 
-  /** Crée une demande avec une date d'expiration automatique (72 h). */
   async create(dto: CreateClaimRequestDto, userId: string): Promise<ClaimRequest> {
-    try {
-      const expiresAt = new Date();
-      expiresAt.setHours(expiresAt.getHours() + CLAIM_EXPIRY_HOURS);
-
-      const claim = this.repo.create({ ...dto, userId, expiresAt });
-      return await this.repo.save(claim);
-    } catch (error) {
-      this.logger.error('Erreur création demande', error);
-      throw new InternalServerErrorException('Impossible de créer cette demande.');
-    }
+    const expiresAt = new Date();
+    expiresAt.setHours(expiresAt.getHours() + CLAIM_EXPIRY_HOURS);
+    const claim = this.repo.create({ ...dto, userId, expiresAt });
+    return this.repo.save(claim);
   }
 
-  /** Accepte ou refuse une demande de rattachement (APPROVED / REJECTED). */
-  async review(id: string, dto: ReviewClaimDto, reviewerId: string): Promise<ClaimRequest> {
-    try {
-      const claim = await this.findOne(id);
-      claim.status = dto.status;
-      claim.reviewedById = reviewerId;
-      return await this.repo.save(claim);
-    } catch (error) {
-      if (error instanceof NotFoundException) throw error;
-      this.logger.error(`Erreur traitement demande ${id}`, error);
-      throw new InternalServerErrorException('Impossible de traiter cette demande.');
+  /** Accepte ou refuse. Si accepté, relie la fiche au compte et passe les autres demandes en REJECTED. */
+  async review(id: string, dto: ReviewClaimDto, reviewerId: string): Promise<{ ok: true }> {
+    const claim = await this.findOne(id);
+    if (claim.status !== ClaimStatus.PENDING) throw new ConflictException('Demande déjà traitée.');
+    if (dto.status === ClaimStatus.APPROVED) {
+      const vendor = claim.vendor ?? await this.repo.manager.getRepository(Vendor).findOneBy({ id: claim.vendorId });
+      if (vendor?.userId) throw new ConflictException('Cette fiche est déjà rattachée à un compte.');
+      const requester = await this.userRepo.findOneBy({ id: claim.userId });
+      if (!requester) throw new NotFoundException('Compte demandeur introuvable.');
+      if (vendor) {
+        vendor.userId = requester.id;
+        await this.repo.manager.getRepository(Vendor).update(vendor.id, { userId: requester.id });
+      }
+      if (requester.role === Role.CLIENT) await this.userRepo.update(requester.id, { role: Role.VENDOR });
+      await this.repo.update(
+        { vendorId: claim.vendorId, status: ClaimStatus.PENDING },
+        { status: ClaimStatus.REJECTED, reviewedById: reviewerId },
+      );
     }
+    await this.repo.update(id, { status: dto.status, reviewedById: reviewerId });
+    return { ok: true };
   }
 }

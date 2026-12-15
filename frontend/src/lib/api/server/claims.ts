@@ -9,6 +9,7 @@ import { displayPhone, normalizePhone } from '@/shared/format';
 import type { ClaimStatus } from '@/shared/enums';
 import type { User } from '@/shared/types';
 import { ApiError, ERR } from '../errors';
+import { api, backendEnabled } from './http';
 import { audit } from './mock/manage';
 import { newId, requireUser, simulate } from './mock/runtime';
 import { requireTeam } from './mock/team';
@@ -102,6 +103,7 @@ export interface AdminClaimRow {
 }
 
 export function listClaims(): Promise<AdminClaimRow[]> {
+  if (backendEnabled()) return api<AdminClaimRow[]>('/claim-requests');
   return simulate(() => {
     requireTeam('pos.moderate');
     return db.claimRequests.map((r) => {
@@ -120,6 +122,10 @@ export function listClaims(): Promise<AdminClaimRow[]> {
 }
 
 export function reviewClaim(id: string, decision: 'approve' | 'reject'): Promise<{ ok: true }> {
+  if (backendEnabled()) {
+    const status = decision === 'approve' ? 'APPROVED' : 'REJECTED';
+    return api<{ ok: true }>(`/claim-requests/${id}/review`, { method: 'PATCH', body: { status } });
+  }
   return simulate(() => {
     const { user } = requireTeam('pos.moderate');
     const r = db.claimRequests.find((x) => x.id === id);
@@ -129,7 +135,6 @@ export function reviewClaim(id: string, decision: 'approve' | 'reject'): Promise
       const requester = db.users.find((u) => u.id === r.userId);
       if (!requester) throw new ApiError(ERR.NOT_FOUND, 'Compte demandeur introuvable.', 404);
       link(r.vendorId, requester, user);
-      // Les autres demandes sur la même fiche deviennent sans objet.
       db.claimRequests.filter((x) => x.vendorId === r.vendorId && x.id !== r.id && x.status === 'PENDING').forEach((x) => { x.status = 'REJECTED'; x.reviewedById = user.id; });
     }
     r.status = decision === 'approve' ? 'APPROVED' : 'REJECTED';

@@ -40,7 +40,10 @@ export interface VendorHome {
   vendorId: string;
   displayName: string;
   contactName: string | null;
+  vendorEmail: string | null;
+  vendorPhone: string | null;
   agentName: string | null;
+  agentPhone: string | null;
   vendorAgeDays: number;
   contactsToday: number;
   contactsYesterday: number;

@@ -17,12 +17,16 @@ import { PosType, HolidayPolicy } from '@/entities/point-of-sale.entity';
 
 /** DTO pour créer un point de vente. Inclut la géolocalisation, les horaires, les modes de paiement et le consentement. */
 export class CreatePointOfSaleDto {
+  /** Obligatoire pour l'équipe ; ignoré pour un vendeur, qui crée toujours sur sa propre fiche. */
   @IsUUID('4', { message: 'Le vendorId doit être un UUID valide.' })
-  vendorId: string;
+  @IsOptional()
+  vendorId?: string;
 
+  /** Base du slug ; par défaut, le nom. Un suffixe est ajouté s'il est déjà pris. */
   @IsString()
   @MaxLength(255)
-  slug: string;
+  @IsOptional()
+  slug?: string;
 
   @IsString()
   @MaxLength(255)
@@ -34,10 +38,6 @@ export class CreatePointOfSaleDto {
 
   @IsEnum(PosType, { message: 'Type de point de vente invalide.' })
   type: PosType;
-
-  @IsString()
-  @MaxLength(10)
-  qrCode: string;
 
   @IsUUID('4', { message: 'Le zoneId doit être un UUID valide.' })
   zoneId: string;
@@ -132,7 +132,4 @@ export class CreatePointOfSaleDto {
 
   @IsDateString()
   consentAt: string;
-
-  @IsUUID('4')
-  consentById: string;
 }

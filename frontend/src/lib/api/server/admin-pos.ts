@@ -7,10 +7,7 @@ import type { PosStatus, PosType } from '@/shared/enums';
 import type { OpeningHours } from '@/shared/types';
 import { getOpenStatus } from '@/shared/open-status';
 import type { ManagedPos } from '../seller-dto';
-import { ApiError, ERR } from '../errors';
 import { api } from './http';
-import { assertPos, audit } from './mock/manage';
-import { persist, simulate } from './mock/runtime';
 import type { TeamFilter } from '@/shared/team-filter';
 
 export type PosFilter = 'all' | 'pending' | 'prices' | 'lowResponse' | 'suspended' | 'archived' | 'deleted' | 'inactive' | 'potential';
@@ -92,21 +89,10 @@ export async function listTeamPos(filter: PosFilter = 'all', _zoneId?: string, _
 }
 
 export type ModerationAction = 'hold' | 'publish' | 'suspend' | 'reactivate' | 'archive';
-const NEXT: Record<ModerationAction, PosStatus> = { hold: 'PENDING', publish: 'PUBLISHED', suspend: 'SUSPENDED', reactivate: 'PUBLISHED', archive: 'ARCHIVED' };
 
-export function moderatePos(posId: string, action: ModerationAction, reason?: string): Promise<{ ok: true }> {
-  return simulate(() => {
-    const admin = action === 'suspend' || action === 'reactivate';
-    const { user, pos } = assertPos(posId, admin ? 'pos.moderate' : 'pos.update');
-    if (action === 'suspend' && !reason?.trim()) throw new ApiError(ERR.VALIDATION, 'Motif obligatoire pour suspendre.', 400);
-    const before = pos.status;
-    pos.status = NEXT[action];
-    pos.version += 1;
-    audit(user, `pos.${action}`, 'PointOfSale', pos.id, { status: before }, { status: pos.status, reason });
-    persist();
-    return { ok: true as const };
-  });
-}
+/** Change le statut d'un point (12.7). Les droits et le motif sont vérifiés par l'API. */
+export const moderatePos = (posId: string, action: ModerationAction, reason?: string): Promise<{ ok: true }> =>
+  api<{ ok: true }>(`/points-of-sale/${posId}/moderate`, { method: 'POST', body: { action, reason: reason?.trim() || undefined } });
 
 export interface AdminVendorRow {
   id: string; name: string; contactName: string | null; phone: string; points: { id: string; name: string }[];

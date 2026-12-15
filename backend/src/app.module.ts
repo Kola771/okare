@@ -24,6 +24,7 @@ import { PointsOfSaleModule } from './points-of-sale/points-of-sale.module';
 import { DishesModule } from './dishes/dishes.module';
 import { DailySpecialsModule } from './daily-specials/daily-specials.module';
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
+import { ScopeModule } from './scope/scope.module';
 import { AgentZonesModule } from './agent-zones/agent-zones.module';
 import { PosDayOverridesModule } from './pos-day-overrides/pos-day-overrides.module';
 import { FavoritesModule } from './favorites/favorites.module';
@@ -61,6 +62,7 @@ import { AdminDashboardModule } from './admin-dashboard/admin-dashboard.module';
     RedisCacheModule,
     AppThrottleModule,
     AuthModule,
+    ScopeModule,
     CountriesModule,
     CitiesModule,
     ZoneCategoriesModule,

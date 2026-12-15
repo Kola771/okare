@@ -106,7 +106,11 @@ export class AuthService {
   }
 
   async login(dto: LoginDto, meta: RequestMeta): Promise<AuthResult> {
-    const user = await this.users.findOne({ where: { phone: dto.phone } });
+    const user = await this.users
+      .createQueryBuilder('u')
+      .addSelect('u.passwordHash')
+      .where('u.phone = :phone', { phone: dto.phone })
+      .getOne();
     // Toujours vérifier un hash (même factice) pour ne pas révéler par le temps de réponse si le numéro existe.
     const hash = user?.passwordHash ?? (await this.dummyHash);
     const ok = await argon2.verify(hash, dto.password).catch(() => false);

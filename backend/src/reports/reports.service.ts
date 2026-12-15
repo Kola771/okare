@@ -2,21 +2,37 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  InternalServerErrorException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { Report } from '@/entities/report.entity';
+import { Repository, In } from 'typeorm';
+import { Report, ReportReason } from '@/entities/report.entity';
+import { PointOfSale } from '@/entities/point-of-sale.entity';
+import { AuditLog } from '@/entities/audit-log.entity';
+import { User } from '@/entities/user.entity';
 import { CreateReportDto } from './dto/create-report.dto';
 import { ResolveReportDto } from './dto/resolve-report.dto';
 
-/**
- * Service CRUD pour la table "reports" (signalements utilisateurs).
- *
- * - Un signalement cible un point de vente, un avis, un plat ou un autre utilisateur.
- * - Raisons : contenu inapproprié, fausse info, spam, etc. (enum ReportReason).
- * - Workflow : OPEN → RESOLVED / DISMISSED (résolution par un admin).
- */
+export interface AdminReportRow {
+  id: string;
+  posName: string;
+  posType: string;
+  zone: string;
+  reason: string;
+  comment: string | null;
+  at: string;
+  status: string;
+  effect: string;
+  resolution: string | null;
+}
+
+const EFFECT: Partial<Record<string, string>> = {
+  FRAUD: 'Masqué automatiquement',
+  FOOD_SAFETY: 'Masqué automatiquement',
+  INAPPROPRIATE: 'Masqué automatiquement',
+  CLOSED_TODAY: 'Peut-être fermé',
+  NO_ANSWER: 'Agent prévenu',
+};
+
 @Injectable()
 export class ReportsService {
   private readonly logger = new Logger(ReportsService.name);
@@ -24,76 +40,72 @@ export class ReportsService {
   constructor(
     @InjectRepository(Report)
     private readonly repo: Repository<Report>,
+    @InjectRepository(PointOfSale)
+    private readonly posRepo: Repository<PointOfSale>,
+    @InjectRepository(AuditLog)
+    private readonly auditRepo: Repository<AuditLog>,
   ) {}
 
-  /** Retourne les 200 signalements les plus récents avec leurs auteurs. */
-  async findAll(): Promise<Report[]> {
-    try {
-      return await this.repo.find({
-        order: { createdAt: 'DESC' },
-        relations: ['user'],
-        take: 200,
-      });
-    } catch (error) {
-      this.logger.error('Erreur récupération signalements', error);
-      throw new InternalServerErrorException('Impossible de récupérer les signalements.');
-    }
+  async findAllForAdmin(): Promise<AdminReportRow[]> {
+    const reports = await this.repo.find({
+      order: { createdAt: 'DESC' },
+      take: 500,
+    });
+    if (!reports.length) return [];
+
+    const posIds = [...new Set(reports.map((r) => r.posId).filter(Boolean))] as string[];
+    const posList = posIds.length
+      ? await this.posRepo.find({ where: { id: In(posIds) }, relations: ['zone'], withDeleted: true })
+      : [];
+    const posMap = new Map(posList.map((p) => [p.id, p]));
+
+    return reports.map((r) => {
+      const pos = r.posId ? posMap.get(r.posId) : undefined;
+      return {
+        id: r.id,
+        posName: pos?.name ?? '—',
+        posType: pos?.type ?? '',
+        zone: pos?.zone?.name ?? '',
+        reason: r.reason,
+        comment: r.comment,
+        at: r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt),
+        status: r.status,
+        effect: EFFECT[r.reason] ?? 'À vérifier',
+        resolution: r.resolution,
+      };
+    });
   }
 
-  /** Retourne uniquement les signalements ouverts (non résolus). */
-  async findOpen(): Promise<Report[]> {
-    try {
-      return await this.repo.find({
-        where: { status: 'OPEN' as any },
-        order: { createdAt: 'DESC' },
-        relations: ['user'],
-      });
-    } catch (error) {
-      this.logger.error('Erreur récupération signalements ouverts', error);
-      throw new InternalServerErrorException('Impossible de récupérer les signalements.');
-    }
-  }
-
-  /** Récupère un signalement par son UUID. */
   async findOne(id: string): Promise<Report> {
-    try {
-      const report = await this.repo.findOne({
-        where: { id },
-        relations: ['user'],
-      });
-      if (!report) throw new NotFoundException('Signalement introuvable.');
-      return report;
-    } catch (error) {
-      if (error instanceof NotFoundException) throw error;
-      this.logger.error(`Erreur récupération signalement ${id}`, error);
-      throw new InternalServerErrorException('Impossible de récupérer ce signalement.');
-    }
+    const report = await this.repo.findOne({ where: { id } });
+    if (!report) throw new NotFoundException('Signalement introuvable.');
+    return report;
   }
 
-  /** Crée un nouveau signalement. L'auteur est enregistré automatiquement. */
   async create(dto: CreateReportDto, userId: string): Promise<Report> {
-    try {
-      const report = this.repo.create({ ...dto, userId });
-      return await this.repo.save(report);
-    } catch (error) {
-      this.logger.error('Erreur création signalement', error);
-      throw new InternalServerErrorException('Impossible de créer ce signalement.');
-    }
+    const report = this.repo.create({ ...dto, userId });
+    return this.repo.save(report);
   }
 
-  /** Résout un signalement (RESOLVED ou DISMISSED) avec une note optionnelle. */
-  async resolve(id: string, dto: ResolveReportDto, userId: string): Promise<Report> {
-    try {
-      const report = await this.findOne(id);
-      report.status = dto.status;
-      report.resolution = dto.resolution ?? null;
-      report.resolvedById = userId;
-      report.resolvedAt = new Date();
-      return await this.repo.save(report);
-    } catch (error) {
-      if (error instanceof NotFoundException) throw error;
-      this.logger.error(`Erreur résolution signalement ${id}`, error);
-      throw new InternalServerErrorException('Impossible de résoudre ce signalement.');
-    }
+  async resolve(id: string, dto: ResolveReportDto, user: User): Promise<{ ok: true }> {
+    const report = await this.findOne(id);
+    const before = { status: report.status, resolution: report.resolution };
+    report.status = dto.status;
+    report.resolution = dto.resolution ?? null;
+    report.resolvedById = user.id;
+    report.resolvedAt = new Date();
+    await this.repo.save(report);
+
+    await this.auditRepo.save(this.auditRepo.create({
+      actorId: user.id,
+      actorRole: user.role,
+      action: `report.${dto.status.toLowerCase()}`,
+      entityType: 'Report',
+      entityId: id,
+      before,
+      after: { status: dto.status, resolution: dto.resolution ?? null },
+    })).catch((e) => this.logger.warn('Audit log failed', e));
+
+    return { ok: true };
   }
 }

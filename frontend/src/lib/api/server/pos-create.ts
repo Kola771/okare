@@ -8,9 +8,6 @@ import type { PosType } from '@/shared/enums';
 import type { OpeningHours } from '@/shared/types';
 import { ApiError, ERR } from '../errors';
 import { api, apiUpload, loadSession } from './http';
-import { db } from '@/mocks';
-import { distanceM } from './mock/views';
-import { simulate } from './mock/runtime';
 
 export interface NewPosInput {
   vendorId?: string;
@@ -75,16 +72,12 @@ function findZone(zones: ZoneRow[], lat: number, lng: number): ZoneRow | undefin
   return best ?? zones[0];
 }
 
-function generateQr(): string {
-  const a = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
-  return Array.from({ length: 6 }, () => a[Math.floor(Math.random() * a.length)]).join('');
-}
-
-/** Points proches (< 50 m) au nom proche ou au même WhatsApp. */
-export function checkDuplicates(input: { name: string; lat: number; lng: number; whatsappPhone: string }): Promise<string[]> {
-  return simulate(() => db.pointsOfSale.filter((p) => !p.deletedAt && (p.whatsappPhone === input.whatsappPhone
-    || (distanceM(p.location, input) < 50 && slugify(p.name).includes(slugify(input.name).slice(0, 6))))).map((p) => p.name));
-}
+/** Points proches (< 50 m) au nom proche, ou au même WhatsApp. */
+export const checkDuplicates = (input: { name: string; lat: number; lng: number; whatsappPhone: string }): Promise<string[]> =>
+  api<string[]>('/points-of-sale/check-duplicates', {
+    method: 'POST',
+    body: { name: input.name, lat: input.lat, lng: input.lng, whatsappPhone: input.whatsappPhone || undefined },
+  });
 
 interface PosCreated { id: string; slug: string; warnings?: string[] }
 
@@ -93,7 +86,8 @@ export async function createPos(input: NewPosInput): Promise<PosCreated> {
   if (!me) throw new ApiError(ERR.UNAUTHENTICATED, 'Connecte-toi pour continuer.', 401);
   if (!input.consent) throw new ApiError(ERR.VALIDATION, "Coche l'accord du vendeur pour publier.", 400, { consent: 'Obligatoire.' });
   if (input.name.trim().length < 2) throw new ApiError(ERR.VALIDATION, 'Nom trop court.', 400, { name: '2 caractères au moins.' });
-  if (!input.vendorId) throw new ApiError(ERR.VALIDATION, 'Vendeur obligatoire.', 400);
+  // Pour un vendeur, l'API retrouve sa fiche à partir de son compte.
+  if (!input.vendorId && me.role !== 'VENDOR') throw new ApiError(ERR.VALIDATION, 'Vendeur obligatoire.', 400);
 
   const zones = await api<ZoneRow[]>('/zones', { query: { _t: Date.now() } });
   const zone = (input.zoneId ? zones.find((z) => z.id === input.zoneId) : undefined) ?? findZone(zones, input.lat, input.lng);
@@ -109,7 +103,6 @@ export async function createPos(input: NewPosInput): Promise<PosCreated> {
       slug,
       name: input.name.trim(),
       type: input.type,
-      qrCode: generateQr(),
       zoneId: zone.id,
       neighborhoodId: input.neighborhoodId ?? null,
       locationLat: input.lat,
@@ -126,13 +119,12 @@ export async function createPos(input: NewPosInput): Promise<PosCreated> {
       acceptsMomo: input.acceptsMomo,
       acceptsCash: true,
       consentAt: now,
-      consentById: me.id,
     },
   });
 
   const warnings: string[] = [];
   if (input.facadePhoto) {
-    try { await apiUpload(`/media/upload/POS/${pos.id}`, input.facadePhoto, `facade-${slug}.jpg`); } catch (e) { console.error('[pos] facade upload', e); warnings.push('La photo de façade n\'a pas pu être envoyée.'); }
+    try { await apiUpload(`/media/upload/POS/${pos.id}?cover=1`, input.facadePhoto, `facade-${slug}.jpg`); } catch (e) { console.error('[pos] facade upload', e); warnings.push('La photo de façade n\'a pas pu être envoyée.'); }
   }
   for (const [i, photo] of (input.otherPhotos ?? []).slice(0, 5).entries()) {
     try { await apiUpload(`/media/upload/POS/${pos.id}`, photo, `${slug}-${i + 1}.jpg`); } catch (e) { console.error('[pos] photo upload', e); warnings.push(`La photo ${i + 1} n'a pas pu être envoyée.`); }

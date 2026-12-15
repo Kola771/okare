@@ -6,12 +6,16 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Not, Repository } from 'typeorm';
+import { Like, Not, Repository } from 'typeorm';
 import { Dish } from '@/entities/dish.entity';
+import { PointOfSale } from '@/entities/point-of-sale.entity';
 import { AuditLog } from '@/entities/audit-log.entity';
 import { User } from '@/entities/user.entity';
 import { CreateDishDto } from './dto/create-dish.dto';
 import { UpdateDishDto } from './dto/update-dish.dto';
+
+/** Champs d'un plat dont la modification vaut vérification des prix (OKARE_SPEC.md 12.3). */
+const MENU_FIELDS = ['name', 'priceXof', 'description', 'categoryId', 'moment'];
 
 @Injectable()
 export class DishesService {
@@ -20,6 +24,8 @@ export class DishesService {
   constructor(
     @InjectRepository(Dish)
     private readonly repo: Repository<Dish>,
+    @InjectRepository(PointOfSale)
+    private readonly posRepo: Repository<PointOfSale>,
     @InjectRepository(AuditLog)
     private readonly auditRepo: Repository<AuditLog>,
   ) {}
@@ -65,9 +71,10 @@ export class DishesService {
 
   async create(dto: CreateDishDto, caller: User): Promise<Dish> {
     try {
-      await this.checkSlugUniqueInPos(dto.posId, dto.slug);
-      const dish = this.repo.create({ ...dto, createdById: caller.id });
+      const slug = await this.freeSlugInPos(dto.posId, dto.slug);
+      const dish = this.repo.create({ ...dto, slug, createdById: caller.id });
       const saved = await this.repo.save(dish);
+      await this.markPricesChecked(dto.posId);
       await this.audit(caller, 'dish.create', saved.id, null, { name: saved.name, posId: saved.posId, slug: saved.slug });
       return saved;
     } catch (error) {
@@ -86,13 +93,12 @@ export class DishesService {
         if (v !== undefined && (dish as any)[k] !== v) { before[k] = (dish as any)[k]; after[k] = v; }
       }
 
-      if (dto.slug && dto.slug !== dish.slug) {
-        await this.checkSlugUniqueInPos(dish.posId, dto.slug, id);
-      }
+      const slug = dto.slug && dto.slug !== dish.slug ? await this.freeSlugInPos(dish.posId, dto.slug, id) : dish.slug;
 
-      Object.assign(dish, dto);
+      Object.assign(dish, dto, { slug });
       dish.updatedById = caller.id;
       const saved = await this.repo.save(dish);
+      if (MENU_FIELDS.some((k) => k in after)) await this.markPricesChecked(dish.posId);
       if (Object.keys(after).length) await this.audit(caller, 'dish.update', id, before, after);
       return saved;
     } catch (error) {
@@ -115,11 +121,28 @@ export class DishesService {
     }
   }
 
-  private async checkSlugUniqueInPos(posId: string, slug: string, excludeId?: string): Promise<void> {
-    const where: Record<string, unknown> = { posId, slug };
-    if (excludeId) where.id = Not(excludeId);
-    const existing = await this.repo.findOne({ where, select: { id: true } });
-    if (existing) throw new ConflictException('Un plat avec ce slug existe déjà pour ce point de vente.');
+  /**
+   * Slug libre dans le point. Un plat au menu avec le même nom → 409. Un plat supprimé garde son slug
+   * (contrainte unique en base) : on ajoute alors un suffixe pour pouvoir recréer le plat.
+   */
+  private async freeSlugInPos(posId: string, base: string, excludeId?: string): Promise<string> {
+    const rows = await this.repo.find({
+      where: { posId, slug: Like(`${base}%`), ...(excludeId ? { id: Not(excludeId) } : {}) },
+      select: { id: true, slug: true, deletedAt: true },
+      withDeleted: true,
+    });
+    if (rows.some((r) => !r.deletedAt && r.slug === base)) {
+      throw new ConflictException('Un plat avec ce nom est déjà au menu de ce point de vente.');
+    }
+    const taken = new Set(rows.map((r) => r.slug));
+    if (!taken.has(base)) return base;
+    let n = 2;
+    while (taken.has(`${base}-${n}`)) n += 1;
+    return `${base}-${n}`;
+  }
+
+  private async markPricesChecked(posId: string): Promise<void> {
+    await this.posRepo.update(posId, { pricesCheckedAt: new Date() });
   }
 
   private async audit(actor: User, action: string, entityId: string, before: unknown, after: unknown): Promise<void> {

@@ -40,6 +40,13 @@ const MAP_LIMIT = 200;
 const day = (v: string | Date | null): string | null =>
   v == null ? null : typeof v === 'string' ? v.slice(0, 10) : v.toISOString().slice(0, 10);
 
+/** Chemin public d'une photo (`/uploads/…`, complété par le front avec l'adresse de l'API), ou URL absolue telle quelle. */
+function photoPath(variants: Record<string, unknown> | null | undefined): string | null {
+  const v = variants?.card ?? variants?.medium;
+  if (typeof v !== 'string' || !v) return null;
+  return /^https?:/.test(v) ? v : `/uploads/${v}`;
+}
+
 /** Distance en mètres (formule de haversine). */
 export function distanceM(a: GeoPoint, b: GeoPoint): number {
   const R = 6_371_000;
@@ -492,15 +499,14 @@ export class CatalogService {
     }));
   }
 
-  /** Photo de l'entrée : variante `card` du média de couverture s'il est prêt et non supprimé. */
+  /** Photo de l'entrée : chemin du média de couverture s'il est prêt et non supprimé. */
   private async coverUrlOf(mediaId: string | null): Promise<string | null> {
     if (!mediaId) return null;
     const m = await this.ds.getRepository(Media).findOne({
       where: { id: mediaId, status: MediaStatus.READY, deletedAt: IsNull() },
       select: { id: true, variants: true },
     });
-    const card = (m?.variants as Record<string, unknown> | undefined)?.card;
-    return typeof card === 'string' ? card : null;
+    return photoPath(m?.variants);
   }
 
   // ---------------------------------------------------------------------------
@@ -624,8 +630,8 @@ export class CatalogService {
     const zonesBySub = group(subZones, (z) => z.subscriptionId);
     const photoMap = new Map<string, string>();
     for (const m of photos) {
-      const card = (m.variants as Record<string, unknown> | null)?.card;
-      if (typeof card === 'string' && !photoMap.has(m.ownerId)) photoMap.set(m.ownerId, card);
+      const path = photoPath(m.variants);
+      if (path && !photoMap.has(m.ownerId)) photoMap.set(m.ownerId, path);
     }
 
     return {

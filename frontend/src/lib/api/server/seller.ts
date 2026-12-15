@@ -1,41 +1,17 @@
 /**
- * Espace vendeur — GET /vendor/me · GET /pos/:id/stats · POST /pos/:id/share-link.
+ * Espace vendeur — GET /vendors/me (API). Statistiques et partage : encore en données fictives.
  */
 import 'server-only';
-import { db, mockExtras } from '@/mocks';
+import { db } from '@/mocks';
 import { addDays, businessDate, daysInclusive } from '@/shared/time';
 import type { StatsReport, VendorHome } from '../seller-dto';
 import { ApiError, ERR } from '../errors';
-import { assertPos, contactsBetween, currentVendor, managedPos } from './mock/manage';
+import { api } from './http';
+import { assertPos, contactsBetween, currentVendor } from './mock/manage';
 import { mockNow, newId, persist, simulate } from './mock/runtime';
 
-export function getVendorMe(): Promise<VendorHome> {
-  return simulate(() => {
-    const { vendor } = currentVendor();
-    const now = mockNow();
-    const today = businessDate(now);
-    const points = db.pointsOfSale.filter((p) => p.vendorId === vendor.id && !p.deletedAt && p.status !== 'ARCHIVED');
-    const sum = (d: string) => points.reduce((n, p) => n + contactsBetween(p.id, d, d), 0);
-    const agent = db.users.find((u) => u.id === vendor.followedById);
-    return {
-      vendorId: vendor.id, displayName: vendor.displayName, contactName: vendor.contactName, agentName: agent?.fullName ?? null,
-      vendorAgeDays: vendor.firstPublishedAt ? daysInclusive(businessDate(new Date(vendor.firstPublishedAt)), today) - 1 : 0,
-      // Jour en cours : compteur temps réel (Redis en phase 2) ; en démo, la veille sert d'ordre de grandeur.
-      contactsToday: sum(addDays(today, -1)), contactsYesterday: sum(addDays(today, -2)),
-      points: points.map((p) => managedPos(p, now)),
-      isParticulier: points.some((p) => p.type === 'PARTICULIER'),
-      zones: [...new Set(points.map((p) => p.zoneId))].map((zoneId) => {
-        const z = db.zones.find((x) => x.id === zoneId)!;
-        return {
-          id: z.id, name: z.name, category: db.zoneCategories.find((c) => c.id === z.categoryId)!.code,
-          center: mockExtras.zoneCenters[z.id] ?? null,
-          neighborhoods: [...new Set(points.filter((p) => p.zoneId === z.id).map((p) => db.neighborhoods.find((n) => n.id === p.neighborhoodId)?.name).filter((n): n is string => !!n))],
-          points: points.filter((p) => p.zoneId === z.id).map((p) => p.name),
-        };
-      }),
-    };
-  });
-}
+/** Accueil du vendeur connecté : sa fiche, ses points, ses zones. */
+export const getVendorMe = (): Promise<VendorHome> => api<VendorHome>('/vendors/me', { query: { _t: Date.now() } });
 
 /**
  * Rapport de statistiques d'un point (`posId`) ou de tous les points du vendeur (`'all'`), sur les `days` derniers jours

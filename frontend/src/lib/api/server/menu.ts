@@ -12,7 +12,6 @@ import type { OpeningHours, TimeRange } from '@/shared/types';
 import type { DishInput, ManagedPos, MenuDish } from '../seller-dto';
 import { ApiError, ERR } from '../errors';
 import { api, apiUpload } from './http';
-import { type FullPosApi, mapToManagedPos } from './admin-pos';
 
 const UPLOAD_ROOT = (process.env.OKARE_API_URL ?? '').replace(/\/api\/v1\/?$/, '') + '/uploads';
 
@@ -21,19 +20,16 @@ interface DishApi {
   description: string | null; priceXof: number; moment: MealMoment; status: DishStatus;
   soldOutOn: string | null; sortOrder: number;
 }
-interface SpecialApi { id: string; posId: string; dishId: string; businessDate: string }
+/** `dish` est null si le plat a été supprimé depuis. */
+interface SpecialApi { id: string; posId: string; dishId: string; businessDate: string; dish: { id: string } | null }
+
+/** Plats du jour par point et par jour (12.3) ; l'API applique la même limite. */
+const MAX_SPECIALS = 3;
 interface CatApi { id: string; illustrationKey: string | null }
 interface MediaApi { id: string; ownerId: string; variants: Record<string, string>; status: string }
 
-export async function getManagedPos(posId: string): Promise<ManagedPos> {
-  const [p, dishes] = await Promise.all([
-    api<FullPosApi>(`/points-of-sale/${posId}`, { query: { _t: Date.now() } }),
-    api<{ id: string }[]>(`/dishes/pos/${posId}`).catch(() => []),
-  ]);
-  const managed = mapToManagedPos(p);
-  managed.dishCount = dishes.length;
-  return managed;
-}
+export const getManagedPos = (posId: string): Promise<ManagedPos> =>
+  api<ManagedPos>(`/points-of-sale/${posId}/managed`, { query: { _t: Date.now() } });
 
 export async function getMenu(posId: string): Promise<MenuDish[]> {
   const today = businessDate(new Date());
@@ -78,9 +74,16 @@ export async function saveDish(posId: string, dishId: string | null, input: Dish
   const today = businessDate(new Date());
   const base: Record<string, unknown> = {
     name: input.name.trim(), slug, priceXof: input.priceXof, moment: input.moment,
+    // null : vide le champ.
+    categoryId: input.categoryId || null,
   };
-  if (input.categoryId) base.categoryId = input.categoryId;
-  if (input.description?.trim()) base.description = input.description.trim();
+  // Champ absent du formulaire : on garde la description enregistrée.
+  if (input.description !== undefined) base.description = input.description?.trim() || null;
+  // Vérifié avant d'enregistrer : sinon le plat serait créé puis l'écran afficherait une erreur.
+  const specials = input.isSpecial === undefined ? [] : await api<SpecialApi[]>(`/daily-specials/pos/${posId}/date/${today}`);
+  if (input.isSpecial && !specials.some((s) => s.dishId === dishId) && specials.filter((s) => s.dish).length >= MAX_SPECIALS) {
+    throw new ApiError(ERR.CONFLICT, `${MAX_SPECIALS} plats du jour au plus. Retires-en un d'abord.`, 409);
+  }
   let id: string;
   if (dishId) {
     const patch: Record<string, unknown> = { ...base };
@@ -95,7 +98,6 @@ export async function saveDish(posId: string, dishId: string | null, input: Dish
     id = created.id;
   }
   if (input.isSpecial !== undefined) {
-    const specials = await api<SpecialApi[]>(`/daily-specials/pos/${posId}/date/${today}`);
     const existing = specials.find((s) => s.dishId === id);
     if (input.isSpecial && !existing) {
       await api('/daily-specials', { method: 'POST', body: { posId, dishId: id, businessDate: today } });
@@ -151,14 +153,12 @@ export async function repeatYesterdaySpecials(posId: string): Promise<{ count: n
     api<SpecialApi[]>(`/daily-specials/pos/${posId}/date/${yesterday}`),
   ]);
   const alreadyIds = new Set(todayS.map((s) => s.dishId));
-  let count = 0;
-  for (const s of yesterdayS.slice(0, 3)) {
-    if (!alreadyIds.has(s.dishId)) {
-      await api('/daily-specials', { method: 'POST', body: { posId, dishId: s.dishId, businessDate: today } });
-      count += 1;
-    }
+  const free = Math.max(0, MAX_SPECIALS - todayS.filter((s) => s.dish).length);
+  const toAdd = yesterdayS.filter((s) => s.dish && !alreadyIds.has(s.dishId)).slice(0, free);
+  for (const s of toAdd) {
+    await api('/daily-specials', { method: 'POST', body: { posId, dishId: s.dishId, businessDate: today } });
   }
-  return { count };
+  return { count: toAdd.length };
 }
 
 export async function markPricesChecked(posId: string): Promise<{ ok: true }> {

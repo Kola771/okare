@@ -9,7 +9,6 @@ import 'server-only';
 import { db } from '@/mocks';
 import { DEFAULT_PERMISSIONS, type Permission } from '@/shared/permissions';
 import type { ReportReason, ReportStatus, Role } from '@/shared/enums';
-import { ApiError, ERR } from '../errors';
 import { api } from './http';
 import { audit } from './mock/manage';
 import { persist, simulate } from './mock/runtime';
@@ -79,37 +78,17 @@ export async function setRolePermission(role: Role, perm: Permission, granted: b
 }
 
 /* ------------------------------------------------------------------ */
-/*  SIGNALEMENTS — encore sur données fictives                         */
+/*  SIGNALEMENTS — branchés sur l'API NestJS /reports                  */
 /* ------------------------------------------------------------------ */
 
 export interface AdminReportRow { id: string; posName: string; posType: string; zone: string; reason: ReportReason; comment: string | null; at: string; status: ReportStatus; effect: string; resolution: string | null }
 
-const EFFECT: Partial<Record<ReportReason, string>> = {
-  FRAUD: 'Masqué automatiquement', FOOD_SAFETY: 'Masqué automatiquement', INAPPROPRIATE: 'Masqué automatiquement',
-  CLOSED_TODAY: 'Peut-être fermé', NO_ANSWER: 'Agent prévenu',
-};
-
 export function listReports(): Promise<AdminReportRow[]> {
-  return simulate(() => {
-    requireTeam('report.resolve');
-    return [...db.reports].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((r) => {
-      const pos = db.pointsOfSale.find((p) => p.id === r.posId);
-      return { id: r.id, posName: pos?.name ?? '—', posType: pos?.type ?? '', zone: db.zones.find((z) => z.id === pos?.zoneId)?.name ?? '',
-        reason: r.reason, comment: r.comment, at: r.createdAt, status: r.status, effect: EFFECT[r.reason] ?? 'À vérifier', resolution: r.resolution };
-    });
-  });
+  return api<AdminReportRow[]>('/reports', { query: { _t: Date.now() } });
 }
 
 export function resolveReport(id: string, status: 'RESOLVED' | 'REJECTED', resolution: string): Promise<{ ok: true }> {
-  return simulate(() => {
-    const { user } = requireTeam('report.resolve');
-    const r = db.reports.find((x) => x.id === id);
-    if (!r) throw new ApiError(ERR.NOT_FOUND, 'Signalement introuvable.', 404);
-    Object.assign(r, { status, resolution, resolvedById: user.id, resolvedAt: new Date().toISOString() });
-    audit(user, `report.${status.toLowerCase()}`, 'Report', r.id, null, { resolution });
-    persist();
-    return { ok: true as const };
-  });
+  return api<{ ok: true }>(`/reports/${id}/resolve`, { method: 'PATCH', body: { status, resolution } });
 }
 
 /* ------------------------------------------------------------------ */

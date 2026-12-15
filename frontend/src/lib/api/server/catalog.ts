@@ -18,6 +18,18 @@ import { dishCard, distanceM, findPosBySlug, posSummary, publicPointOf, ratingOf
 
 const PAGE = 12;
 
+const API_ROOT = (process.env.OKARE_API_URL ?? '').replace(/\/api\/v1\/?$/, '');
+
+/** L'API renvoie les photos en chemin relatif (`/uploads/…`) : on ajoute son adresse, à tous les niveaux. */
+function withPhotoUrls<T>(value: T): T {
+  if (typeof value === 'string') return (value.startsWith('/uploads/') ? API_ROOT + value : value) as T;
+  if (Array.isArray(value)) return value.map(withPhotoUrls) as T;
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withPhotoUrls(v)])) as T;
+  return value;
+}
+
+const catalogGet = async <T>(path: string, params?: Parameters<typeof apiGet>[1]): Promise<T> => withPhotoUrls(await apiGet<T>(path, params));
+
 export function getZones(_city = 'cotonou'): Promise<ZoneOption[]> {
   if (backendEnabled()) return apiGet<ZoneOption[]>('/catalog/zones');
   return simulate(() => db.zones.filter((z) => z.isActive).map((z) => ({
@@ -61,7 +73,7 @@ function paginate(query: FeedQuery): FeedPage {
 
 /** GET /catalog/feed — fil de l'accueil (1.1). */
 export function getFeed(query: FeedQuery): Promise<FeedPage> {
-  if (backendEnabled()) return apiGet<FeedPage>('/catalog/feed', { ...query });
+  if (backendEnabled()) return catalogGet<FeedPage>('/catalog/feed', { ...query });
   return simulate(() => paginate(query));
 }
 
@@ -69,7 +81,7 @@ export const search = (query: FeedQuery & { q: string }) => simulate(() => pagin
 
 /** GET /catalog/map — carte (1.4) : même moteur et même ordre que la liste, limité à 200 points. */
 export function getMap(query: FeedQuery): Promise<MapMarker[]> {
-  if (backendEnabled()) return apiGet<MapMarker[]>('/catalog/map', { ...query });
+  if (backendEnabled()) return catalogGet<MapMarker[]>('/catalog/map', { ...query });
   return simulate(() => computeFeed(query, mockNow()).slice(0, 200).map((it) => ({
     posId: it.pos.id, dishId: it.dish.id, slug: it.pos.slug, dishSlug: it.dish.slug,
     lat: it.point.lat, lng: it.point.lng, price: it.dish.priceXof, label: it.dish.name, posName: it.pos.name,
@@ -97,7 +109,7 @@ function reviewViews(posId: string, dishId?: string, limit = 3): ReviewView[] {
  */
 export function getPos(slug: string, viewer?: { lat: number; lng: number } | null): Promise<PosPage> {
   if (backendEnabled()) {
-    return apiGet<PosPage>(`/catalog/pos/${encodeURIComponent(slug)}`, { lat: viewer?.lat, lng: viewer?.lng });
+    return catalogGet<PosPage>(`/catalog/pos/${encodeURIComponent(slug)}`, { lat: viewer?.lat, lng: viewer?.lng });
   }
   return simulate(() => {
     const pos = findPosBySlug(slug);
@@ -126,7 +138,7 @@ export function getPos(slug: string, viewer?: { lat: number; lng: number } | nul
  */
 export function getDish(slug: string, dishSlug: string, viewer?: { lat: number; lng: number } | null): Promise<DishPage> {
   if (backendEnabled()) {
-    return apiGet<DishPage>(
+    return catalogGet<DishPage>(
       `/catalog/pos/${encodeURIComponent(slug)}/dish/${encodeURIComponent(dishSlug)}`,
       { lat: viewer?.lat, lng: viewer?.lng },
     );

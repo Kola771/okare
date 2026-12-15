@@ -51,9 +51,12 @@ export async function rpc(name: string, args: unknown[]): Promise<RpcResult> {
     }
     return { data };
   } catch (e) {
-    if (e instanceof ApiError) return { error: { code: e.code, message: e.message, status: e.status, details: e.details } };
+    if (e instanceof ApiError || (e instanceof Error && e.name === 'ApiError')) {
+      const a = e as ApiError;
+      return { error: { code: a.code, message: a.message, status: a.status, details: a.details } };
+    }
     console.error(`[rpc] ${name}`, e);
-    return { error: { code: ERR.SERVER, message: 'Une erreur est survenue. Réessaie dans un instant.', status: 500 } };
+    return { error: { code: ERR.SERVER, message: e instanceof Error ? e.message : 'Une erreur est survenue. Réessaie dans un instant.', status: 500 } };
   }
 }
 
