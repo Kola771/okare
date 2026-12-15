@@ -29,13 +29,7 @@ export class ReportsController {
   @Get()
   @Roles(Role.ADMIN, Role.SUPER_ADMIN)
   findAll() {
-    return this.service.findAll();
-  }
-
-  @Get('open')
-  @Roles(Role.ADMIN, Role.SUPER_ADMIN)
-  findOpen() {
-    return this.service.findOpen();
+    return this.service.findAllForAdmin();
   }
 
   @Get(':id')
@@ -57,6 +51,6 @@ export class ReportsController {
     @Body() dto: ResolveReportDto,
     @CurrentUser() user: User,
   ) {
-    return this.service.resolve(id, dto, user.id);
+    return this.service.resolve(id, dto, user);
   }
 }

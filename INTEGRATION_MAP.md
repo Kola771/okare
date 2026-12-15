@@ -26,6 +26,12 @@
 - **Repositories injectés** : `User` et `PointOfSale` ajoutés au `ClaimRequestsModule`.
 - Fichiers : `backend/src/claim-requests/claim-requests.service.ts`, `backend/src/claim-requests/claim-requests.controller.ts`, `backend/src/claim-requests/claim-requests.module.ts`, `frontend/src/lib/api/server/claims.ts`.
 
+#### Signalements (`/dashboard/reports`)
+- **`listReports()`** : appelle `GET /reports` via `api()`. Le backend retourne `AdminReportRow[]` enrichi (POS name + type + zone via jointure, `effect` calculé par motif).
+- **`resolveReport()`** : appelle `PATCH /reports/:id/resolve` via `api()`. Le backend enregistre un audit log `report.resolved` / `report.rejected`.
+- **Panneau de droite** : largeur augmentée (50/50 au lieu de 60/40).
+- Fichiers : `backend/src/reports/reports.service.ts`, `backend/src/reports/reports.controller.ts`, `backend/src/reports/reports.module.ts`, `frontend/src/lib/api/server/admin-people.ts`, `frontend/src/components/dashboard/people/ReportsScreen.tsx`.
+
 #### Correctif RPC (`rpc.ts`)
 - **Duck-typing pour `ApiError`** : ajout d'un fallback `e.name === 'ApiError'` en plus de `instanceof ApiError` dans le catch de `rpc()`. Turbopack peut créer des instances de classe depuis des compilations différentes, cassant `instanceof`.
 - **Message d'erreur visible** : le fallback générique inclut désormais `e.message` au lieu du message fixe.
@@ -641,8 +647,8 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `listReports` | `GET /api/v1/reports` | ✅ | Existe. **Enrichir** : joindre POS (name, type, zone), calculer `effect`. |
-| `resolveReport` | `PATCH /api/v1/reports/:id/resolve` | ✅ | Existe. |
+| `listReports` | `GET /api/v1/reports` | ✅ INTÉGRÉ | Enrichi : joindre POS (name, type, zone), calculer `effect`. Audit log sur résolution. |
+| `resolveReport` | `PATCH /api/v1/reports/:id/resolve` | ✅ INTÉGRÉ | Enrichi : audit log avec before/after. |
 
 ---
 
