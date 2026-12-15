@@ -1,4 +1,4 @@
-import { IsOptional, IsString, Length, MaxLength } from 'class-validator';
+import { IsEmail, IsOptional, IsString, Length, MaxLength } from 'class-validator';
 
 /** DTO pour que le vendeur modifie sa propre fiche. */
 export class UpdateMyVendorDto {
@@ -11,4 +11,8 @@ export class UpdateMyVendorDto {
   @MaxLength(255)
   @IsOptional()
   contactName?: string;
+
+  @IsEmail({}, { message: 'E-mail invalide.' })
+  @IsOptional()
+  email?: string;
 }

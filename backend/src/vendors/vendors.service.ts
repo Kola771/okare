@@ -22,7 +22,9 @@ import { UpdateMyVendorDto } from './dto/update-my-vendor.dto';
 
 /** Accueil du vendeur (même forme que `VendorHome` dans frontend/src/lib/api/seller-dto.ts). */
 export interface VendorHome {
-  vendorId: string; displayName: string; contactName: string | null; agentName: string | null; agentPhone: string | null;
+  vendorId: string; displayName: string; contactName: string | null;
+  vendorEmail: string | null; vendorPhone: string | null;
+  agentName: string | null; agentPhone: string | null;
   vendorAgeDays: number; contactsToday: number; contactsYesterday: number;
   points: ManagedPos[]; isParticulier: boolean;
   zones: { id: string; name: string; category: string; center: { lat: number; lng: number } | null; neighborhoods: string[]; points: string[] }[];
@@ -60,7 +62,9 @@ export class VendorsService {
     const vendor = await this.repo.findOne({ where: { userId: user.id } });
     if (!vendor) {
       return {
-        vendorId: '', displayName: user.fullName ?? 'Mon commerce', contactName: user.fullName, agentName: null, agentPhone: null,
+        vendorId: '', displayName: user.fullName ?? 'Mon commerce', contactName: user.fullName,
+        vendorEmail: null, vendorPhone: null,
+        agentName: null, agentPhone: null,
         vendorAgeDays: 0, contactsToday: 0, contactsYesterday: 0, points: [], isParticulier: false, zones: [],
       };
     }
@@ -68,18 +72,19 @@ export class VendorsService {
     rows.forEach((p) => { p.vendor = vendor; });
     const neighborhoodIds = [...new Set(rows.map((p) => p.neighborhoodId).filter((n): n is string => !!n))];
     const now = new Date();
-    const [points, agent, catalogZones, neighborhoods] = await Promise.all([
+    const [points, agent] = await Promise.all([
       this.managed.build(rows, now),
       vendor.followedById
         ? this.userRepo.findOne({ where: { id: vendor.followedById }, select: { id: true, fullName: true, phone: true } })
         : null,
-      rows.length ? this.catalog.getZones() : [],
-      neighborhoodIds.length ? this.neighborhoodRepo.find({ where: { id: In(neighborhoodIds) } }) : [],
     ]);
+    const neighborhoods = neighborhoodIds.length ? await this.neighborhoodRepo.find({ where: { id: In(neighborhoodIds) } }) : [];
+    const catalogZones = rows.length ? await this.catalog.getZones() : [];
     const since = vendor.firstPublishedAt ?? rows.map((p) => p.createdAt).sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
 
     return {
       vendorId: vendor.id, displayName: vendor.displayName, contactName: vendor.contactName,
+      vendorEmail: vendor.email, vendorPhone: vendor.contactPhone,
       agentName: agent?.fullName ?? null, agentPhone: agent?.phone ?? null,
       vendorAgeDays: since ? daysInclusive(businessDate(since), businessDate(now)) - 1 : 0,
       contactsToday: points.reduce((n, p) => n + p.contactsToday, 0),
@@ -103,13 +108,16 @@ export class VendorsService {
   async updateMe(user: User, dto: UpdateMyVendorDto): Promise<{ ok: true }> {
     const vendor = await this.repo.findOne({ where: { userId: user.id } });
     if (!vendor) throw new NotFoundException("Ton compte n'est relié à aucune fiche vendeur.");
-    const before = { displayName: vendor.displayName, contactName: vendor.contactName };
-    if (dto.displayName !== undefined) vendor.displayName = dto.displayName.trim();
-    if (dto.contactName !== undefined) vendor.contactName = dto.contactName.trim() || null;
-    await this.repo.save(vendor);
+    const before = { displayName: vendor.displayName, contactName: vendor.contactName, email: vendor.email };
+    const patch: Partial<Pick<Vendor, 'displayName' | 'contactName' | 'email'>> = {};
+    if (dto.displayName !== undefined) patch.displayName = dto.displayName.trim();
+    if (dto.contactName !== undefined) patch.contactName = dto.contactName.trim() || null;
+    if (dto.email !== undefined) patch.email = dto.email.trim().toLowerCase() || null;
+    if (Object.keys(patch).length > 0) await this.repo.update(vendor.id, patch);
+    const after = { displayName: patch.displayName ?? vendor.displayName, contactName: patch.contactName ?? vendor.contactName, email: patch.email ?? vendor.email };
     await this.auditRepo.save(this.auditRepo.create({
       actorId: user.id, actorRole: user.role, action: 'vendor.update', entityType: 'Vendor', entityId: vendor.id,
-      before, after: { displayName: vendor.displayName, contactName: vendor.contactName },
+      before, after,
     })).catch((e) => this.logger.warn('Audit log failed', e));
     return { ok: true };
   }
