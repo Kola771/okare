@@ -11,6 +11,25 @@
 
 ## Changelog
 
+### Branche `feat/api-integrations` — Profil vendeur, claims, signalements (15/12/2026)
+
+#### Profil vendeur (`/seller/profile`)
+- **Persistance corrigée** : `repo.save(vendor)` remplacé par `repo.update(vendor.id, patch)` dans `VendorsService.updateMe()` (le save ne détectait pas les changements).
+- **Mise en page refaite** : deux colonnes — informations personnelles (gauche, `PATCH /auth/me`) et fiche vendeur (droite, `PATCH /vendors/me`).
+- **Champ email** ajouté au DTO `UpdateMyVendorDto` et au service backend.
+- **Téléphone et email** affichés sur la carte vendeur.
+- Fichiers : `backend/src/vendors/vendors.service.ts`, `backend/src/vendors/dto/update-my-vendor.dto.ts`, `frontend/src/components/seller/profile/SellerProfile.tsx`, `frontend/src/lib/api/server/vendor-profile.ts`, `frontend/src/lib/api/seller-dto.ts`.
+
+#### Demandes de rattachement (`/dashboard/claims`)
+- **`listClaims()`** : appelle `GET /claim-requests` via `api()` quand `backendEnabled()`. Le backend renvoie `AdminClaimRow[]` enrichi (infos demandeur, points du vendeur, `samePhone`, nom du valideur).
+- **`reviewClaim()`** : appelle `PATCH /claim-requests/:id/review` via `api()`. Le backend lie `vendor.userId`, promeut le rôle CLIENT→VENDOR, rejette les autres demandes en attente.
+- **Repositories injectés** : `User` et `PointOfSale` ajoutés au `ClaimRequestsModule`.
+- Fichiers : `backend/src/claim-requests/claim-requests.service.ts`, `backend/src/claim-requests/claim-requests.controller.ts`, `backend/src/claim-requests/claim-requests.module.ts`, `frontend/src/lib/api/server/claims.ts`.
+
+#### Correctif RPC (`rpc.ts`)
+- **Duck-typing pour `ApiError`** : ajout d'un fallback `e.name === 'ApiError'` en plus de `instanceof ApiError` dans le catch de `rpc()`. Turbopack peut créer des instances de classe depuis des compilations différentes, cassant `instanceof`.
+- **Message d'erreur visible** : le fallback générique inclut désormais `e.message` au lieu du message fixe.
+
 ### Branche `feat/vendor-space` — Espace vendeur, étapes 1 à 5 (15/12/2026)
 
 - **Périmètre** (`backend/src/scope/`) : le vendeur n'agit que sur ses points, l'agent que sur ceux de ses zones. Appliqué aux points, plats, plats du jour, exceptions d'horaires, photos, avis, statistiques, contacts et liens de partage. **Reste à faire** : paiements, commandes, abonnements, liste d'attente.
@@ -441,7 +460,7 @@ Lecture seule — utilise `getManagedPos` qui retourne `qrCode`. Pas d'appel API
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `updateVendorProfile` | `PATCH /api/v1/vendors/me` | ✅ INTÉGRÉ | Met à jour `displayName` et `contactName` de sa propre fiche. |
+| `updateVendorProfile` | `PATCH /api/v1/vendors/me` | ✅ INTÉGRÉ | Met à jour `displayName`, `contactName` et `email` de sa propre fiche. Persistance corrigée (`repo.update` au lieu de `repo.save`). |
 
 ---
 
@@ -585,8 +604,8 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `listClaims` | `GET /api/v1/claim-requests` | ✅ | Existe. **Enrichir** : joindre vendor (name, contactName, phone, points), requester (name, phone), samePhone. |
-| `reviewClaim` | `PATCH /api/v1/claim-requests/:id/review` | ✅ | Existe. Doit aussi lier vendor → user, donner le rôle VENDOR, rejeter les autres demandes. |
+| `listClaims` | `GET /api/v1/claim-requests` | ✅ INTÉGRÉ | Enrichi : joindre vendor (name, contactName, phone, points), requester (name, phone), samePhone, reviewedBy. |
+| `reviewClaim` | `PATCH /api/v1/claim-requests/:id/review` | ✅ INTÉGRÉ | Enrichi : lie vendor → user, promeut CLIENT→VENDOR, rejette les autres demandes en attente. |
 
 ---
 
