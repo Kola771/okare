@@ -43,7 +43,7 @@ export class LoginDto {
   password!: string;
 }
 
-/** Corps de PATCH /auth/me (calqué sur `profileSchema` du front). Chaîne vide pour l'e-mail = inchangé. */
+/** Corps de PATCH /auth/me (calqué sur `profileSchema` du front). Chaîne vide pour l'e-mail : efface l'e-mail. */
 export class UpdateMeDto {
   @IsOptional()
   @IsString()

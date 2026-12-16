@@ -25,13 +25,13 @@ const MOBILE = [
   { href: '/seller/profile', label: 'Profil', icon: User },
 ];
 
-export function SellerShell({ children, points }: { children: React.ReactNode; points: MenuPoint[] }) {
+export function SellerShell({ children, points, agentName }: { children: React.ReactNode; points: MenuPoint[]; agentName: string | null }) {
   const { me } = useSession();
   const name = me?.fullName ?? ROLE_LABEL[me?.role ?? 'VENDOR'];
   return (
     <AdminShell tag="VENDEUR" sections={SECTIONS} mobileNav={MOBILE} searchPlaceholder="Rechercher un plat…"
       user={{ initials: name[0]?.toUpperCase() ?? 'V', name, role: me ? ROLE_LABEL[me.role] : '' }}
-      aside={<>Besoin d’aide ? Ton agent OKARE : <b className="text-charbon">Agent Ganhi</b>.</>}
+      aside={agentName && <>Besoin d’aide ? Ton agent OKARE : <b className="text-charbon">{agentName}</b>.</>}
       headerExtra={<PointsMenu points={points} />}>
       {children}
     </AdminShell>

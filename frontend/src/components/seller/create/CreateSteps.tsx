@@ -66,6 +66,10 @@ export function StepWhere({ d, set, particulierLocked }: StepProps) {
               {POS_TYPE_LABEL[t]}{TYPE_SUB[t] && <span className="text-xs font-normal text-ardoise">{TYPE_SUB[t]}</span>}
             </button>);
         })}</div>
+        {d.type === 'PARTICULIER' && !particulierLocked && (
+          <span role="status" className="rounded-xl bg-attention-soft px-3 py-2.5 text-sm text-attention">
+            Un Particulier n’a qu’un seul point de vente. Si tu veux en ajouter d’autres, choisis Maquis ou Restaurant.</span>
+        )}
         {particulierLocked && <span className="text-xs text-ardoise">Particulier impossible : un vendeur Particulier n'a qu'un seul point de vente.</span>}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">

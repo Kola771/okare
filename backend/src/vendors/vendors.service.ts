@@ -114,7 +114,7 @@ export class VendorsService {
     if (dto.contactName !== undefined) patch.contactName = dto.contactName.trim() || null;
     if (dto.email !== undefined) patch.email = dto.email.trim().toLowerCase() || null;
     if (Object.keys(patch).length > 0) await this.repo.update(vendor.id, patch);
-    const after = { displayName: patch.displayName ?? vendor.displayName, contactName: patch.contactName ?? vendor.contactName, email: patch.email ?? vendor.email };
+    const after = { ...before, ...patch };
     await this.auditRepo.save(this.auditRepo.create({
       actorId: user.id, actorRole: user.role, action: 'vendor.update', entityType: 'Vendor', entityId: vendor.id,
       before, after,

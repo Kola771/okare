@@ -9,28 +9,21 @@ import { errorMessage, updateMe, updateVendorProfile, type VendorHome } from '@/
 import { btn, PageHead, Panel } from '@/components/admin/AdminParts';
 import { useSession } from '@/components/providers/SessionProvider';
 import { useToast } from '@/components/providers/ToastProvider';
-import { Switch, TextField } from '@/components/ui/Fields';
+import { TextField } from '@/components/ui/Fields';
 
 export function SellerProfile({ home }: { home: VendorHome }) {
   const router = useRouter();
   const toast = useToast();
-  const { me, logout } = useSession();
-  const [notif, setNotif] = useState({ evening: true, reminder: true });
+  const { me, logout, refresh } = useSession();
 
   return (
     <>
       <PageHead kicker={<span className="hidden lg:inline">Espace vendeur › Profil</span>} title="Profil"
         sub={`${home.contactName ?? home.displayName} · vendeur depuis ${home.vendorAgeDays} jours · ${home.points.length} point${home.points.length > 1 ? 's' : ''} de vente`} />
       <div className="grid gap-4 lg:grid-cols-2">
-        <PersonalInfo me={me} logout={logout} router={router} toast={toast} />
+        <PersonalInfo me={me} logout={logout} refresh={refresh} router={router} toast={toast} />
         <VendorProfilePanel home={home} toast={toast} router={router} />
       </div>
-      <Panel title="Notifications">
-        <label className="flex min-h-12 items-center justify-between gap-3 text-[15px]"><span>Résumé du soir<span className="block text-xs text-ardoise">contacts de la journée, vers 18h</span></span>
-          <Switch checked={notif.evening} onChange={(x) => setNotif({ ...notif, evening: x })} label="Résumé du soir" /></label>
-        <label className="flex min-h-12 items-center justify-between gap-3 text-[15px]"><span>Rappel plat du jour<span className="block text-xs text-ardoise">si rien n'est publié à 9h</span></span>
-          <Switch checked={notif.reminder} onChange={(x) => setNotif({ ...notif, reminder: x })} label="Rappel plat du jour" /></label>
-      </Panel>
       <Panel title={`Ton agent OKARE : ${home.agentName ?? 'à venir'}`}
         sub="Ton agent peut t'aider à créer ou mettre à jour tes points de vente. Tu peux aussi lui envoyer ton menu sur WhatsApp.">
         <div className="flex flex-wrap gap-2">
@@ -40,8 +33,6 @@ export function SellerProfile({ home }: { home: VendorHome }) {
               <a href={`https://wa.me/${home.agentPhone.replace(/\D/g, '')}`} target="_blank" rel="noopener noreferrer" className={btn.secondary}>WhatsApp de l'agent</a>
             </>
           )}
-          <button type="button" className={`${btn.secondary} text-ardoise`} onClick={async () => { await logout(); router.push('/login'); }}>
-            <LogOut size={16} /> Me déconnecter</button>
         </div>
       </Panel>
     </>
@@ -51,7 +42,7 @@ export function SellerProfile({ home }: { home: VendorHome }) {
 type Toast = (msg: string, type: 'success' | 'error') => void;
 type Me = { phoneMasked: string; fullName: string | null; email: string | null };
 
-function PersonalInfo({ me, logout, router, toast }: { me: Me | null; logout: () => Promise<void>; router: ReturnType<typeof useRouter>; toast: Toast }) {
+function PersonalInfo({ me, logout, refresh, router, toast }: { me: Me | null; logout: () => Promise<void>; refresh: () => Promise<unknown>; router: ReturnType<typeof useRouter>; toast: Toast }) {
   const [fullName, setFullName] = useState(me?.fullName ?? '');
   const [email, setEmail] = useState(me?.email ?? '');
   const [saving, setSaving] = useState(false);
@@ -60,7 +51,9 @@ function PersonalInfo({ me, logout, router, toast }: { me: Me | null; logout: ()
   const save = async () => {
     setSaving(true);
     try {
-      await updateMe({ fullName: fullName || undefined, email: email || undefined });
+      await updateMe({ fullName: fullName || undefined, email: email.trim() });
+      // Le nom affiché dans l'en-tête vient de la session.
+      await refresh();
       toast('Informations mises à jour', 'success');
       router.refresh();
     } catch (e) {
@@ -99,7 +92,7 @@ function VendorProfilePanel({ home, toast, router }: { home: VendorHome; toast: 
   const save = async () => {
     setSaving(true);
     try {
-      await updateVendorProfile({ displayName: name, contactName: contact || undefined, email: vendorEmail || undefined });
+      await updateVendorProfile({ displayName: name, contactName: contact, email: vendorEmail });
       toast('Fiche vendeur mise à jour', 'success');
       router.refresh();
     } catch (e) {
@@ -115,7 +108,7 @@ function VendorProfilePanel({ home, toast, router }: { home: VendorHome; toast: 
       <TextField label="Nom du responsable" value={contact} onChange={(e) => setContact(e.target.value)}
         hint="Facultatif — ton nom réel si différent du nom affiché." />
       <TextField label="E-mail de la fiche" type="email" value={vendorEmail} onChange={(e) => setVendorEmail(e.target.value)}
-        hint="Visible par les clients sur ta fiche." />
+        hint="Facultatif. Utilisé par l’équipe OKARE, pas affiché aux clients." />
       {home.vendorPhone && (
         <p className="text-sm text-ardoise"><Phone size={14} className="mr-1 inline" />{home.vendorPhone}</p>
       )}

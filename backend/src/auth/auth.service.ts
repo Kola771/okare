@@ -138,7 +138,7 @@ export class AuthService {
   async updateMe(user: User, dto: UpdateMeDto): Promise<Me> {
     const patch: Partial<User> = {};
     if (dto.fullName !== undefined) patch.fullName = dto.fullName.trim();
-    if (dto.email) patch.email = dto.email.trim().toLowerCase();
+    if (dto.email !== undefined) patch.email = dto.email?.trim().toLowerCase() || null;
     if (dto.budgetMaxXof !== undefined) patch.budgetMaxXof = dto.budgetMaxXof;
     if (dto.notifyFavorites !== undefined) patch.notifyFavorites = dto.notifyFavorites;
     if (dto.askFollowUp !== undefined) patch.askFollowUp = dto.askFollowUp;

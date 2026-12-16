@@ -38,6 +38,12 @@ export function PointsMenu({ points }: { points: MenuPoint[] }) {
           <Link role="menuitem" href="/seller/points" className={`${item} font-semibold`}>
             <span className="flex-1">Tous mes points</span>{!selected && <Check size={16} className="text-piment" />}</Link>
           <div className="mx-2 my-1 h-px bg-trait" />
+          {!points.length && (
+            <div className="flex flex-col gap-1 px-3 py-2 text-sm text-ardoise">
+              Tu n’as pas encore de point de vente.
+              <Link role="menuitem" href="/seller/points/new" className="font-bold text-piment">+ Créer mon premier point</Link>
+            </div>
+          )}
           {points.map((p) => (
             <Link key={p.id} role="menuitem" href={`/seller/points/${p.id}`} className={item}>
               <span className="min-w-0 flex-1"><b className="block truncate font-semibold">{p.name}</b><span className="text-xs text-ardoise">{p.zone}</span></span>
