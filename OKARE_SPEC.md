@@ -2816,7 +2816,7 @@ PUBLISHED --> SUSPENDED --> PUBLISHED   (admin seulement : modération, motif ob
 * --> ARCHIVED                 (fermeture définitive : vendeur, agent ou admin)
 ```
 - `PENDING` (« en attente ») : masqué aux clients (page, recherche, carte, QR « momentanément indisponible ») ; tout reste modifiable. Les pubs payées continuent de courir (pas de compensation).
-- `SUSPENDED` : masqué, ne peut être remis en ligne que par un admin.
+- `SUSPENDED` : masqué, ne peut être remis en ligne **ni supprimé** que par un admin (décision du 17/12/2026 : sinon le vendeur le supprime et le recrée).
 - `ARCHIVED` : fermeture définitive ; restaurable par un admin.
 - Supprimer = suppression douce (`deletedAt`), restaurable 30 jours par un admin.
 

@@ -14,7 +14,7 @@ export function PosActions({ posId, status, compact = false }: { posId: string; 
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const pending = status === 'PENDING';
-  // Suspendu par un admin : seul un admin peut le remettre en ligne (12.7).
+  // Suspendu par un admin : seul un admin peut le remettre en ligne ou le supprimer (12.7).
   const suspended = status === 'SUSPENDED';
 
   async function run(fn: () => Promise<unknown>, ok: string, after?: string) {
@@ -40,8 +40,8 @@ export function PosActions({ posId, status, compact = false }: { posId: string; 
         ) : <button type="button" disabled={busy} className={`${base} border border-trait bg-surface text-charbon`}
           onClick={() => run(() => moderatePos(posId, pending ? 'publish' : 'hold'), pending ? 'Point remis en ligne' : 'Point mis en attente : masqué aux clients')}>
           {pending ? <PlayCircle size={16} /> : <PauseCircle size={16} />}{pending ? 'Remettre en ligne' : 'Mettre en attente'}</button>}
-        <button type="button" disabled={busy} onClick={() => setConfirm(true)} className={`${base} border border-[#FECACA] bg-surface font-bold text-erreur hover:bg-erreur-soft`}>
-          <Trash2 size={16} />{compact ? 'Supprimer' : 'Supprimer ce point de vente'}</button>
+        {!suspended && <button type="button" disabled={busy} onClick={() => setConfirm(true)} className={`${base} border border-[#FECACA] bg-surface font-bold text-erreur hover:bg-erreur-soft`}>
+          <Trash2 size={16} />{compact ? 'Supprimer' : 'Supprimer ce point de vente'}</button>}
       </div>
       <Sheet open={confirm} onClose={() => setConfirm(false)} labelledBy="delete-pos-title" maxWidth="lg:max-w-[420px]">
         <h2 id="delete-pos-title" className="m-0 font-display text-[22px] font-extrabold">Supprimer ce point de vente&nbsp;?</h2>

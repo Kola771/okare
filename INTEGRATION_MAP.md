@@ -366,7 +366,7 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 |---|---|---|---|
 | `getPosInfo` | `GET /api/v1/points-of-sale/:id` | ✅ | Vérifier que les champs correspondent à `PosInfo` (name, type, description, landmark, whatsappPhone, callPhone, hasPublicPlace, services, version, zoneName, neighborhood). |
 | `updatePosInfo` | `PATCH /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Contrôle de version : 409 `VERSION_CONFLICT` si la fiche a changé. Le statut ne passe plus par cette route. |
-| `deletePos` | `DELETE /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Suppression douce, ouverte au vendeur du point et à l'agent de la zone. |
+| `deletePos` | `DELETE /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Suppression douce, ouverte au vendeur du point et à l'agent de la zone. Point suspendu : admins seulement (403). |
 | `moderatePos` | `POST /api/v1/points-of-sale/:id/moderate` | ✅ INTÉGRÉ | `hold`, `publish`, `archive` ; `suspend` (motif obligatoire) et `reactivate` réservés aux admins. |
 | Photos (cover, add, remove) | `GET/POST/DELETE /api/v1/media/…` | ✅ INTÉGRÉ | `?cover=1` à l'envoi : photo de l'entrée (`coverMediaId`). `isCover` la distingue des autres photos. |
 

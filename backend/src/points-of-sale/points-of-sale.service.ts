@@ -238,11 +238,15 @@ export class PointsOfSaleService {
   async remove(id: string, caller: User): Promise<{ message: string }> {
     try {
       const pos = await this.findOne(id);
+      // Sinon il suffirait de supprimer puis de recréer le point pour contourner la suspension.
+      if (pos.status === PosStatus.SUSPENDED && !isAdmin(caller)) {
+        throw new ForbiddenException('Ce point est suspendu : seul un admin peut le supprimer.');
+      }
       await this.repo.softRemove(pos);
       await this.audit(caller, 'pos.delete', id, null, { name: pos.name });
       return { message: 'Point de vente supprimé avec succès.' };
     } catch (error) {
-      if (error instanceof NotFoundException) throw error;
+      if (error instanceof HttpException) throw error;
       this.logger.error(`Erreur lors de la suppression du point de vente ${id}`, error);
       throw new InternalServerErrorException('Impossible de supprimer ce point de vente.');
     }
