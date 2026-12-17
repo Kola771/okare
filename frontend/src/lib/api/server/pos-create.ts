@@ -79,6 +79,12 @@ export const checkDuplicates = (input: { name: string; lat: number; lng: number;
     body: { name: input.name, lat: input.lat, lng: input.lng, whatsappPhone: input.whatsappPhone || undefined },
   });
 
+export interface NameCheck { ok: boolean; field: 'name' | 'zoneId' | null; message: string | null }
+
+/** Nom utilisable ? Sans zone (étape 1) : pris par un autre vendeur ? Avec zone (étape 2) : déjà pris dans cette zone ? */
+export const checkPosName = (input: { name: string; zoneId?: string; vendorId?: string }): Promise<NameCheck> =>
+  api<NameCheck>('/points-of-sale/check-name', { method: 'POST', body: { name: input.name.trim(), zoneId: input.zoneId, vendorId: input.vendorId } });
+
 interface PosCreated { id: string; slug: string; warnings?: string[] }
 
 export async function createPos(input: NewPosInput): Promise<PosCreated> {
