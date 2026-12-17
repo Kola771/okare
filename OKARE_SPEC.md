@@ -2738,6 +2738,7 @@ Formulaire (identique pour tous) :
 - **Consentement** : case à cocher obligatoire pour envoyer le formulaire (le vendeur accepte d'être sur OKARE et les CGU) ; `consentAt`, `consentById` (vendeur lui-même, ou agent qui l'a recueilli). C'est une case du formulaire, pas une étape de validation.
 - Connexion faible : brouillon local (IndexedDB), photos compressées côté client (1 600 px, JPEG 0,8), envoi à la reprise du réseau.
 - Doublons : point à < 50 m avec nom similaire (trigramme > 0,5) ou même WhatsApp → simple avertissement « Ce point existe peut-être déjà », l'utilisateur choisit.
+- **Nom unique** (décision du 16/12/2026) : un nom de point de vente appartient à **un seul vendeur** sur tout OKARE. Ce vendeur peut le réutiliser pour d'autres points, mais **pas dans la même zone**. Majuscules, accents et ponctuation ignorés ; points supprimés non comptés. Vérifié pendant la saisie (étape 1 : le nom ; étape 2 : le nom et la zone), puis par l'API à la création, à la modification et à la restauration (`409 POS_NAME_TAKEN`).
 - `Vendor.firstPublishedAt` est posé à la première publication (ancienneté, 11.0) ; le point principal est calculé (11.3).
 - « Copier le menu d'un autre point de vente » disponible.
 
@@ -2815,7 +2816,7 @@ PUBLISHED --> SUSPENDED --> PUBLISHED   (admin seulement : modération, motif ob
 * --> ARCHIVED                 (fermeture définitive : vendeur, agent ou admin)
 ```
 - `PENDING` (« en attente ») : masqué aux clients (page, recherche, carte, QR « momentanément indisponible ») ; tout reste modifiable. Les pubs payées continuent de courir (pas de compensation).
-- `SUSPENDED` : masqué, ne peut être remis en ligne que par un admin.
+- `SUSPENDED` : masqué, ne peut être remis en ligne **ni supprimé** que par un admin (décision du 17/12/2026 : sinon le vendeur le supprime et le recrée).
 - `ARCHIVED` : fermeture définitive ; restaurable par un admin.
 - Supprimer = suppression douce (`deletedAt`), restaurable 30 jours par un admin.
 

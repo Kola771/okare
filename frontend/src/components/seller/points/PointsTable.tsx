@@ -10,10 +10,11 @@ import { POS_TYPE_LABEL } from '@/shared/enums';
 
 type Row = VendorHome['points'][number];
 const live = (p: Row) => p.status === 'PUBLISHED';
+const suspended = (p: Row) => p.status === 'SUSPENDED';
 
 const COLS: Column<Row>[] = [
   { key: 'n', label: 'Point de vente', render: (p) => <><b>{p.name}</b><span className="block text-xs text-ardoise">{POS_TYPE_LABEL[p.type]} · {p.zoneName}</span></> },
-  { key: 's', label: 'Statut', render: (p) => <Pill tone={live(p) ? 'ok' : 'warn'}>{live(p) ? 'Publié' : 'En attente'}</Pill> },
+  { key: 's', label: 'Statut', render: (p) => <Pill tone={live(p) ? 'ok' : suspended(p) ? 'bad' : 'warn'}>{live(p) ? 'Publié' : suspended(p) ? 'Suspendu' : 'En attente'}</Pill> },
   { key: 't', label: 'Aujourd’hui', render: (p) => (live(p) ? openStatusLabel(p.openStatus).text : '—') },
   { key: 'd', label: 'Plat du jour', render: (p) => (p.special ? `${p.special.name} · ${formatPrice(p.special.priceXof)}` : live(p) ? <span className="text-ardoise">Pas encore publié</span> : '—') },
   { key: 'c', label: 'Contacts (30 j)', render: (p) => <b>{live(p) ? p.contacts30 : '—'}</b> },

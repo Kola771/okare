@@ -13,5 +13,5 @@ export default async function SellerLayout({ children }: { children: React.React
   await requireSellerAccess();
   const me = await getVendorMe().catch(() => null);
   const points = me?.points.map((p) => ({ id: p.id, name: p.name, zone: `${p.zoneName} · ${p.zoneCategory}` })) ?? [];
-  return <SellerShell points={points}>{children}</SellerShell>;
+  return <SellerShell points={points} agentName={me?.agentName ?? null}>{children}</SellerShell>;
 }

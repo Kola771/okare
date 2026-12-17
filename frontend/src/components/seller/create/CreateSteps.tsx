@@ -13,18 +13,30 @@ import { Skeleton } from '@/components/ui/States';
 import { POS_TYPE_LABEL, POS_TYPES, type PosType } from '@/shared/enums';
 import type { OpeningHours } from '@/shared/types';
 import { WeekHoursField } from '../hours/WeekHoursField';
+import type { NameState } from './CreatePosWizard';
 
 const PinPicker = dynamic(() => import('./PinPicker'), { ssr: false, loading: () => <Skeleton className="h-full w-full rounded-none" /> });
 
 export type Draft = Omit<NewPosInput, 'openingHours'> & { openingHours: OpeningHours };
-type StepProps = { d: Draft; set: (patch: Partial<Draft>) => void; errors: Record<string, string>; particulierLocked?: boolean };
+type StepProps = { d: Draft; set: (patch: Partial<Draft>) => void; errors: Record<string, string>; particulierLocked?: boolean; nameCheck?: NameState };
+
+/** Retour sur le nom : vérification en cours, refusé, à savoir, ou libre. */
+function NameStatus({ check, free }: { check?: NameState; free: string }) {
+  if (!check) return null;
+  if (check === 'checking') return <span role="status" className="text-xs text-ardoise">Vérification du nom…</span>;
+  const tone = !check.ok ? 'text-erreur' : check.message ? 'text-attention' : 'text-ok';
+  return <span role={check.ok ? 'status' : 'alert'} className={`text-[13px] font-semibold ${tone}`}>{check.message ?? free}</span>;
+}
 
 const TYPE_SUB: Record<PosType, string> = { PARTICULIER: 'je vends en ligne', MAQUIS: 'ou étal', RESTAURANT: '' };
 
-export function StepWho({ d, set, errors }: StepProps) {
+export function StepWho({ d, set, errors, nameCheck }: StepProps) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <TextField label="Nom affiché du point de vente" value={d.name} onChange={(e) => set({ name: e.target.value })} error={errors.name} placeholder="Ex. Chez Maman · Ganhi" />
+      <div className="flex flex-col gap-1.5">
+        <TextField label="Nom affiché du point de vente" value={d.name} onChange={(e) => set({ name: e.target.value })} error={nameCheck ? undefined : errors.name} placeholder="Ex. Chez Maman · Ganhi" />
+        <NameStatus check={nameCheck} free="Ce nom est disponible." />
+      </div>
       <TextField label="Nom du responsable" value={d.contactName} onChange={(e) => set({ contactName: e.target.value })} />
       <PhoneField label="WhatsApp des commandes" value={d.whatsappPhone} onChange={(e) => set({ whatsappPhone: e.target.value })} error={errors.whatsappPhone}
         hint="Les clients t'écrivent sur ce numéro, avec le plat déjà cité." />
@@ -37,7 +49,7 @@ export function StepWho({ d, set, errors }: StepProps) {
 const selCls = 'min-w-0 flex-1 border-0 bg-transparent text-base text-charbon outline-none';
 const selBox = 'flex min-h-[52px] items-center gap-2.5 rounded-[14px] border border-bordure-douce bg-surface px-3.5';
 
-export function StepWhere({ d, set, particulierLocked }: StepProps) {
+export function StepWhere({ d, set, errors, particulierLocked, nameCheck }: StepProps) {
   const [locating, setLocating] = useState(false);
   const geo = useApi(() => getGeography(), []);
   const [countryId, setCountryId] = useState('');
@@ -66,6 +78,10 @@ export function StepWhere({ d, set, particulierLocked }: StepProps) {
               {POS_TYPE_LABEL[t]}{TYPE_SUB[t] && <span className="text-xs font-normal text-ardoise">{TYPE_SUB[t]}</span>}
             </button>);
         })}</div>
+        {d.type === 'PARTICULIER' && !particulierLocked && (
+          <span role="status" className="rounded-xl bg-attention-soft px-3 py-2.5 text-sm text-attention">
+            Un Particulier n’a qu’un seul point de vente. Si tu veux en ajouter d’autres, choisis Maquis ou Restaurant.</span>
+        )}
         {particulierLocked && <span className="text-xs text-ardoise">Particulier impossible : un vendeur Particulier n'a qu'un seul point de vente.</span>}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -86,6 +102,8 @@ export function StepWhere({ d, set, particulierLocked }: StepProps) {
           <span className={selBox}><select className={selCls} value={d.zoneId ?? ''} onChange={(e) => changeZone(e.target.value)} disabled={!cityId}>
             <option value="">—</option>{zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
           </select></span>
+          {errors.zoneId && !d.zoneId && <span role="alert" className="text-[13px] font-semibold text-erreur">{errors.zoneId}</span>}
+          {d.zoneId && <NameStatus check={nameCheck} free={`« ${d.name.trim()} » est disponible dans cette zone.`} />}
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-[13px] font-semibold text-encre">Quartier</span>

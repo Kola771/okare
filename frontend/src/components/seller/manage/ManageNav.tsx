@@ -21,6 +21,7 @@ export function ManageNav({ pos, base }: { pos: ManageHeader; base: string }) {
   const path = usePathname();
   const section = SECTIONS.find(([k]) => path.startsWith(`${base}/${k}`));
   const pending = pos.status !== 'PUBLISHED';
+  const suspended = pos.status === 'SUSPENDED';
   return (
     <>
       {section && (
@@ -38,7 +39,7 @@ export function ManageNav({ pos, base }: { pos: ManageHeader; base: string }) {
           <div>
             <h1 className="m-0 text-[26px] font-bold">{pos.name}</h1>
             <div className="mt-1.5 flex flex-wrap gap-2">
-              <Pill tone={pending ? 'warn' : 'ok'}>{pending ? 'En attente' : 'Publié'}</Pill><Pill>{pos.typeLabel}</Pill>
+              <Pill tone={suspended ? 'bad' : pending ? 'warn' : 'ok'}>{suspended ? 'Suspendu' : pending ? 'En attente' : 'Publié'}</Pill><Pill>{pos.typeLabel}</Pill>
               {!pending && <Pill tone={pos.isOpen ? 'ok' : 'neutral'}>{pos.openText}</Pill>}
             </div>
           </div>

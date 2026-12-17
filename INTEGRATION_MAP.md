@@ -367,6 +367,7 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 | `getZones` | `GET /api/v1/catalog/zones` | ✅ INTÉGRÉ | Endpoint public dans `CatalogController.getZones`. Retourne zones actives avec centre calculé et quartiers. Frontend branché (`backendEnabled()`). |
 | `locate` | `GET /api/v1/catalog/locate?lat=&lng=` | ✅ INTÉGRÉ | Endpoint public dans `CatalogController.locate`. Retourne la zone la plus proche (distance au centre). Frontend branché (`backendEnabled()`). |
 | `checkDuplicates` | `POST /api/v1/points-of-sale/check-duplicates` | ✅ INTÉGRÉ | Points avec le même WhatsApp, ou à moins de 50 m avec un nom proche. Simple avertissement. |
+| `checkPosName` | `POST /api/v1/points-of-sale/check-name` | ✅ INTÉGRÉ | Nom réservé à un seul vendeur, réutilisable par lui dans une autre zone. Vérifié aux étapes 1 et 2, puis à l'enregistrement (409 `POS_NAME_TAKEN`). |
 | `createPos` | `POST /api/v1/points-of-sale` + `POST /api/v1/media/upload/POS/:id` | ✅ INTÉGRÉ | Slug unique et QR code générés par l'API. Vendeur : fiche retrouvée à partir du compte ; équipe : `vendorId` obligatoire. Un Particulier n'a qu'un point (409 `PARTICULIER_SINGLE_POS`). Façade envoyée avec `?cover=1`. |
 | `getDishCategories` | `GET /api/v1/dish-categories` | ✅ | Fait : public, ne retourne que `isActive = true`. |
 
@@ -390,7 +391,7 @@ Utilise `getVendorMe()` — même endpoint que 2.1.
 |---|---|---|---|
 | `getPosInfo` | `GET /api/v1/points-of-sale/:id` | ✅ | Vérifier que les champs correspondent à `PosInfo` (name, type, description, landmark, whatsappPhone, callPhone, hasPublicPlace, services, version, zoneName, neighborhood). |
 | `updatePosInfo` | `PATCH /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Contrôle de version : 409 `VERSION_CONFLICT` si la fiche a changé. Le statut ne passe plus par cette route. |
-| `deletePos` | `DELETE /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Suppression douce, ouverte au vendeur du point et à l'agent de la zone. |
+| `deletePos` | `DELETE /api/v1/points-of-sale/:id` | ✅ INTÉGRÉ | Suppression douce, ouverte au vendeur du point et à l'agent de la zone. Point suspendu : admins seulement (403). |
 | `moderatePos` | `POST /api/v1/points-of-sale/:id/moderate` | ✅ INTÉGRÉ | `hold`, `publish`, `archive` ; `suspend` (motif obligatoire) et `reactivate` réservés aux admins. |
 | Photos (cover, add, remove) | `GET/POST/DELETE /api/v1/media/…` | ✅ INTÉGRÉ | `?cover=1` à l'envoi : photo de l'entrée (`coverMediaId`). `isCover` la distingue des autres photos. |
 

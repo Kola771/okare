@@ -15,6 +15,7 @@ import { CreatePointOfSaleDto } from './dto/create-point-of-sale.dto';
 import { UpdatePointOfSaleDto } from './dto/update-point-of-sale.dto';
 import { ModeratePosDto } from './dto/moderate-pos.dto';
 import { CheckDuplicatesDto } from './dto/check-duplicates.dto';
+import { CheckNameDto } from './dto/check-name.dto';
 import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
 import { RolesGuard } from '@/auth/guards/roles.guard';
 import { ScopeService } from '@/scope/scope.service';
@@ -30,6 +31,7 @@ import { Role, User } from '@/entities/user.entity';
  * GET    /:id                 → détail d'un POS
  * GET    /:id/managed         → vue de gestion (statut du jour, contacts, plat du jour, note…)
  * POST   /check-duplicates    → points qui existent peut-être déjà
+ * POST   /check-name          → nom libre pour ce vendeur (et cette zone) ?
  * POST   /:id/moderate        → mettre en attente, publier, suspendre, réactiver, archiver
  * POST   /                    → créer un POS
  * PATCH  /:id                 → modifier un POS
@@ -85,6 +87,15 @@ export class PointsOfSaleController {
   @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.VENDOR, Role.SUPER_ADMIN)
   checkDuplicates(@Body() dto: CheckDuplicatesDto) {
     return this.posService.checkDuplicates(dto);
+  }
+
+  /** Le nom est-il utilisable ? Appelé pendant la saisie, avant de passer à l'étape suivante. */
+  @Post('check-name')
+  @HttpCode(200)
+  @Roles(Role.ADMIN, Role.FIELD_AGENT, Role.VENDOR, Role.SUPER_ADMIN)
+  async checkName(@Body() dto: CheckNameDto, @CurrentUser() user: User) {
+    const vendorId = user.role === Role.VENDOR ? await this.scope.ownVendorId(user) : dto.vendorId;
+    return this.posService.checkName(user, dto.name, vendorId, dto.zoneId);
   }
 
   /** Change le statut d'un point. Suspendre et réactiver sont réservés aux admins. */

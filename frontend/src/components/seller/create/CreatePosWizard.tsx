@@ -6,7 +6,7 @@
  */
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { checkDuplicates, createPos, errorMessage, isApiError } from '@/lib/api';
+import { checkDuplicates, checkPosName, createPos, errorMessage, isApiError } from '@/lib/api';
 import { btn, PageHead, Panel } from '@/components/admin/AdminParts';
 import { Crumbs } from '@/components/admin/Card';
 import { useToast } from '@/components/providers/ToastProvider';
@@ -23,6 +23,9 @@ const EMPTY: Draft = {
   servesOnSite: true, servesTakeaway: true, delivers: false, acceptsMomo: false, consent: false,
 };
 
+/** Résultat affiché sous le nom (étape 1) ou sous la zone (étape 2). */
+export type NameState = { ok: boolean; message: string | null } | 'checking' | null;
+
 export function CreatePosWizard({ afterCreate, particulierLocked = false, title = 'Nouveau point de vente', back = ['Mes points de vente', '/seller/points'], byTeam = false, vendorId }: {
   afterCreate: (id: string) => string; particulierLocked?: boolean; title?: string; back?: [string, string];
   /** Création par l'équipe (dashboard) : photos publiées sans relecture. */
@@ -36,6 +39,7 @@ export function CreatePosWizard({ afterCreate, particulierLocked = false, title 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [dupes, setDupes] = useState<string[]>([]);
+  const [nameCheck, setNameCheck] = useState<NameState>(null);
 
   useEffect(() => {
     try { const raw = localStorage.getItem(KEY); if (raw) setD({ ...EMPTY, ...JSON.parse(raw), consent: false }); } catch { /* brouillon illisible */ }
@@ -44,6 +48,19 @@ export function CreatePosWizard({ afterCreate, particulierLocked = false, title 
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify({ ...d, facadePhoto: null, otherPhotos: [] })); } catch { /* stockage plein */ } }, [d]);
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
 
+  // Vérifie le nom pendant la saisie (étape 1), puis le nom avec la zone choisie (étape 2).
+  const zoneId = step === 0 ? undefined : d.zoneId;
+  useEffect(() => {
+    setNameCheck(null);
+    if (step > 1 || d.name.trim().length < 2 || (step === 1 && !zoneId)) return;
+    let stale = false;
+    const t = setTimeout(() => {
+      setNameCheck('checking');
+      checkPosName({ name: d.name, zoneId, vendorId }).then((r) => { if (!stale) setNameCheck(r); }, () => { if (!stale) setNameCheck(null); });
+    }, 500);
+    return () => { stale = true; clearTimeout(t); };
+  }, [d.name, zoneId, step, vendorId]);
+
   async function next() {
     const e: Record<string, string> = {};
     if (step === 0) {
@@ -51,9 +68,24 @@ export function CreatePosWizard({ afterCreate, particulierLocked = false, title 
       if (!normalizePhone(d.whatsappPhone)) e.whatsappPhone = 'Numéro invalide : 10 chiffres commençant par 01.';
       if (d.callPhone && !normalizePhone(d.callPhone)) e.callPhone = 'Numéro invalide : 10 chiffres commençant par 01.';
     }
+    if (step === 1 && !d.zoneId) e.zoneId = 'Choisissez la zone du point de vente.';
     if (step === 3 && !d.consent) e.consent = 'Obligatoire pour publier.';
     setErrors(e);
     if (Object.keys(e).length) return;
+    if (step < 2) {
+      // Revérifié au clic : on ne passe pas à la suite avec un nom refusé.
+      setBusy(true);
+      try {
+        const r = await checkPosName({ name: d.name, zoneId, vendorId });
+        setNameCheck(r);
+        if (!r.ok) return;
+      } catch (err) {
+        toast(errorMessage(err), 'error');
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
     if (step === 1) setDupes(await checkDuplicates({ name: d.name, lat: d.lat, lng: d.lng, whatsappPhone: normalizePhone(d.whatsappPhone) ?? '' }).catch(() => []));
     if (step < 3) return setStep(step + 1);
     setBusy(true);
@@ -64,14 +96,20 @@ export function CreatePosWizard({ afterCreate, particulierLocked = false, title 
       else toast('Point de vente publié !', 'success');
       router.push(afterCreate(result.id));
     } catch (err) {
-      if (isApiError(err) && err.details) setErrors(err.details as Record<string, string>);
+      if (isApiError(err) && err.details) {
+        const details = err.details as Record<string, string>;
+        setErrors(details);
+        // Nom pris entre-temps : on revient à l'étape à corriger.
+        if (details.name) setStep(0);
+        else if (details.zoneId) setStep(1);
+      }
       toast(errorMessage(err), 'error');
     } finally {
       setBusy(false);
     }
   }
 
-  const props = { d, set, errors, particulierLocked };
+  const props = { d, set, errors, particulierLocked, nameCheck };
   const label = step === 0 ? 'Continuer : emplacement' : step === 1 ? 'Continuer : horaires' : step === 2 ? 'Continuer : autres photos' : busy ? 'Publication…' : 'Publier mon point de vente';
   const actions = (
     <div className="flex flex-col gap-2">

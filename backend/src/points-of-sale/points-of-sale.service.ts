@@ -13,7 +13,7 @@ import { randomInt } from 'crypto';
 import { Between, In, IsNull, Like, Not, Repository } from 'typeorm';
 import { PointOfSale, PosStatus, PosType } from '@/entities/point-of-sale.entity';
 import { AuditLog } from '@/entities/audit-log.entity';
-import { User } from '@/entities/user.entity';
+import { Role, User } from '@/entities/user.entity';
 import { Vendor } from '@/entities/vendor.entity';
 import { distanceM } from '@/catalog/catalog.service';
 import { isAdmin } from '@/scope/scope.service';
@@ -32,6 +32,12 @@ const NEXT_STATUS: Record<ModerationAction, PosStatus> = {
 
 const slugify = (s: string): string =>
   s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+/** « Chez Afi », « chez afi » et « CHEZ AFÍ » sont le même nom. */
+const nameKey = (s: string): string => slugify(s) || s.trim().toLowerCase();
+
+/** `ok: false` : nom refusé, `field` dit quoi changer. `ok: true` avec un message : simple information. */
+export interface NameCheck { ok: boolean; field: 'name' | 'zoneId' | null; message: string | null }
 
 /**
  * Service CRUD pour la table "points_of_sale" (points de vente).
@@ -119,6 +125,7 @@ export class PointsOfSaleService {
     try {
       if (!dto.vendorId) throw new BadRequestException('Vendeur obligatoire.');
       await this.assertParticulierRule(dto.vendorId, dto.type);
+      await this.assertNameRule(caller, dto.name, dto.vendorId, dto.zoneId);
 
       const now = new Date();
       const pos = this.repo.create({
@@ -151,6 +158,12 @@ export class PointsOfSaleService {
       const pos = await this.findOne(id);
       if (version !== undefined && version !== pos.version) throw this.versionConflict();
       if (changes.type && changes.type !== pos.type) await this.assertParticulierRule(pos.vendorId, changes.type, id);
+      // Vérifié seulement si le nom ou la zone change : un ancien doublon reste modifiable.
+      const name = changes.name ?? pos.name;
+      const zoneId = changes.zoneId ?? pos.zoneId;
+      if (nameKey(name) !== nameKey(pos.name) || zoneId !== pos.zoneId) {
+        await this.assertNameRule(caller, name, pos.vendorId, zoneId, id);
+      }
 
       const before: Record<string, unknown> = {};
       const after: Record<string, unknown> = {};
@@ -225,11 +238,15 @@ export class PointsOfSaleService {
   async remove(id: string, caller: User): Promise<{ message: string }> {
     try {
       const pos = await this.findOne(id);
+      // Sinon il suffirait de supprimer puis de recréer le point pour contourner la suspension.
+      if (pos.status === PosStatus.SUSPENDED && !isAdmin(caller)) {
+        throw new ForbiddenException('Ce point est suspendu : seul un admin peut le supprimer.');
+      }
       await this.repo.softRemove(pos);
       await this.audit(caller, 'pos.delete', id, null, { name: pos.name });
       return { message: 'Point de vente supprimé avec succès.' };
     } catch (error) {
-      if (error instanceof NotFoundException) throw error;
+      if (error instanceof HttpException) throw error;
       this.logger.error(`Erreur lors de la suppression du point de vente ${id}`, error);
       throw new InternalServerErrorException('Impossible de supprimer ce point de vente.');
     }
@@ -238,6 +255,10 @@ export class PointsOfSaleService {
   /** Restaure un point de vente supprimé (soft-delete). */
   async restore(id: string, caller: User): Promise<PointOfSale> {
     try {
+      // Le nom d'un point supprimé redevient libre : il a pu être repris entre-temps.
+      const deleted = await this.repo.findOne({ where: { id }, withDeleted: true });
+      if (!deleted) throw new NotFoundException('Point de vente introuvable.');
+      if (deleted.deletedAt) await this.assertNameRule(caller, deleted.name, deleted.vendorId, deleted.zoneId, id);
       await this.repo.restore(id);
       const pos = await this.repo.findOne({
         where: { id },
@@ -247,9 +268,49 @@ export class PointsOfSaleService {
       await this.audit(caller, 'pos.restore', id, null, { name: pos.name });
       return pos;
     } catch (error) {
-      if (error instanceof NotFoundException) throw error;
+      if (error instanceof HttpException) throw error;
       this.logger.error(`Erreur lors de la restauration du point de vente ${id}`, error);
       throw new InternalServerErrorException('Impossible de restaurer ce point de vente.');
+    }
+  }
+
+  /**
+   * Règle de nom (OKARE_SPEC.md 12.1) : un nom appartient à un seul vendeur ; ce vendeur peut le réutiliser,
+   * mais une seule fois par zone. Les points supprimés ne comptent pas. Sans zone : vérifie seulement le vendeur.
+   * Les messages disent « vous » au vendeur, « ce vendeur » à l'équipe.
+   */
+  async checkName(caller: User, name: string, vendorId?: string, zoneId?: string, excludeId?: string): Promise<NameCheck> {
+    const free: NameCheck = { ok: true, field: null, message: null };
+    const self = caller.role === Role.VENDOR;
+    const key = nameKey(name);
+    if (!key || !vendorId) return free;
+    const rows = await this.repo.find({
+      where: excludeId ? { id: Not(excludeId) } : {},
+      select: { id: true, name: true, vendorId: true, zoneId: true, zone: { id: true, name: true } },
+      relations: { zone: true },
+    });
+    const same = rows.filter((p) => nameKey(p.name) === key);
+    if (same.some((p) => p.vendorId !== vendorId)) {
+      return { ok: false, field: 'name', message: 'Ce nom est déjà utilisé par un autre vendeur. Choisissez un autre nom.' };
+    }
+    const inZone = same.find((p) => p.zoneId === zoneId);
+    if (inZone) {
+      return {
+        ok: false, field: 'zoneId',
+        message: `${self ? 'Vous avez' : 'Ce vendeur a'} déjà un point « ${inZone.name} » dans la zone ${inZone.zone?.name ?? ''}. Choisissez une autre zone ou un autre nom.`,
+      };
+    }
+    if (same.length && !zoneId) {
+      const zones = [...new Set(same.map((p) => p.zone?.name).filter(Boolean))].join(', ');
+      return { ok: true, field: null, message: `${self ? 'Vous utilisez' : 'Ce vendeur utilise'} déjà ce nom (zone : ${zones}). Il faudra choisir une autre zone à l'étape suivante.` };
+    }
+    return free;
+  }
+
+  private async assertNameRule(caller: User, name: string, vendorId: string, zoneId: string, excludeId?: string): Promise<void> {
+    const check = await this.checkName(caller, name, vendorId, zoneId, excludeId);
+    if (!check.ok) {
+      throw new ConflictException({ code: 'POS_NAME_TAKEN', message: check.message, details: { [check.field!]: check.message } });
     }
   }
 
