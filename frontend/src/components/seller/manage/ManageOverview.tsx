@@ -4,10 +4,10 @@ import type { ManagedPos } from '@/lib/api';
 import { openStatusLabel } from '@/shared/format';
 import { POS_TYPE_LABEL } from '@/shared/enums';
 import { hoursSummary } from '@/components/customer/pos/hours';
+import { STATUS_LABEL } from '@/components/seller/points/PosSummary';
 import { PosActions } from './PosActions';
 
 export function ManageOverview({ pos, base }: { pos: ManagedPos; base: string }) {
-  const status = pos.status === 'PUBLISHED' ? 'publié' : 'en attente';
   const entries: [string, string, string][] = [
     ['info', 'Informations', 'nom, type, photos, numéros, emplacement'],
     ['menu', 'Menu et plats du jour', `${pos.dishCount} plat${pos.dishCount > 1 ? 's' : ''} · ${pos.special ? '1 plat du jour aujourd’hui' : 'pas de plat du jour aujourd’hui'}`],
@@ -25,7 +25,7 @@ export function ManageOverview({ pos, base }: { pos: ManagedPos; base: string })
     <div className="flex flex-col gap-3.5">
       <div className="lg:hidden">
         <h1 className="m-0 font-display text-[22px] font-extrabold">{pos.name}</h1>
-        <div className="text-[13px] text-ardoise">{POS_TYPE_LABEL[pos.type]} · {status}{pos.status === 'PUBLISHED' && ` · ${openStatusLabel(pos.openStatus).short.toLowerCase()}`}</div>
+        <div className="text-[13px] text-ardoise">{POS_TYPE_LABEL[pos.type]} · {STATUS_LABEL[pos.status]}{pos.status === 'PUBLISHED' && ` · ${openStatusLabel(pos.openStatus).short.toLowerCase()}`}</div>
       </div>
       <div className="grid grid-cols-3 gap-2 lg:max-w-[640px]">
         {numbers.map(([v, l]) => (
