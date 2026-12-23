@@ -30,7 +30,6 @@ export class FavoritesService {
     try {
       return await this.repo.find({
         where: { userId },
-        relations: ['pointOfSale'],
         order: { createdAt: 'DESC' },
       });
     } catch (error) {

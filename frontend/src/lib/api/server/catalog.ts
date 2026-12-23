@@ -77,7 +77,10 @@ export function getFeed(query: FeedQuery): Promise<FeedPage> {
   return simulate(() => paginate(query));
 }
 
-export const search = (query: FeedQuery & { q: string }) => simulate(() => paginate(query));
+export function search(query: FeedQuery & { q: string }): Promise<FeedPage> {
+  if (backendEnabled()) return catalogGet<FeedPage>('/catalog/feed', { ...query });
+  return simulate(() => paginate(query));
+}
 
 /** GET /catalog/map — carte (1.4) : même moteur et même ordre que la liste, limité à 200 points. */
 export function getMap(query: FeedQuery): Promise<MapMarker[]> {
@@ -125,6 +128,7 @@ export function getPos(slug: string, viewer?: { lat: number; lng: number } | nul
         pricesCheckedAt: pos.pricesCheckedAt, identityChecked: !!pos.identityCheckedAt,
         rating: ratingOf(pos.id), qrCode: pos.qrCode,
         coverUrl: (() => { const c = coverOf(pos.id); return c && !c.pending ? c.src : null; })(),
+        photos: (() => { const c = coverOf(pos.id); return c && !c.pending ? [c.src] : []; })(),
       },
       menu,
       recentReviews: reviewViews(pos.id),

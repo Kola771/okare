@@ -26,7 +26,7 @@ import { WaitlistEntry, WaitlistStatus } from '@/entities/waitlist-entry.entity'
 import { Zone } from '@/entities/zone.entity';
 import { FeedQueryDto } from './dto/feed-query.dto';
 import { ViewerQueryDto } from './dto/viewer-query.dto';
-import type { DishCard, DishPage, FeedItem, FeedPage, GeoPoint, MapMarker, PosPage, PosSummary, Rating, ReviewView } from './catalog.types';
+import type { DishCard, DishPage, FavoriteTodayView, FeedItem, FeedPage, GeoPoint, MapMarker, PosPage, PosSummary, Rating, ReviewView } from './catalog.types';
 import { BUSINESS_RULES, type OpeningHours, type TimeRange } from './rules/business-rules';
 import { getOpenStatus, isOpenNow, isOpenToday } from './rules/open-status';
 import { addDays, businessDate } from './rules/time';
@@ -199,9 +199,9 @@ export class CatalogService {
 
   /** GET /catalog/feed — une page du fil. Le curseur est la position dans la liste triée. */
   async getFeed(query: FeedQueryDto, now = new Date()): Promise<FeedPage> {
-    let all: FeedItem[];
+    let result: { items: FeedItem[]; relaxed: boolean };
     try {
-      all = await this.computeFeed(query, now);
+      result = await this.computeFeed(query, now);
     } catch (error) {
       if (error instanceof NotFoundException) throw error;
       this.logger.error('Erreur lors du calcul du fil', error);
@@ -209,8 +209,12 @@ export class CatalogService {
     }
     const start = query.cursor ? Number(query.cursor) : 0;
     const size = query.limit ?? PAGE;
-    const items = all.slice(start, start + size);
-    return { items, total: all.length, nextCursor: start + size < all.length ? String(start + size) : null };
+    const items = result.items.slice(start, start + size);
+    return {
+      items, total: result.items.length,
+      nextCursor: start + size < result.items.length ? String(start + size) : null,
+      ...(result.relaxed ? { relaxed: true } : {}),
+    };
   }
 
   /**
@@ -218,15 +222,15 @@ export class CatalogService {
    * La position est celle affichée (décalée pour un Particulier sans lieu public), jamais la vraie.
    */
   async getMap(query: FeedQueryDto, now = new Date()): Promise<MapMarker[]> {
-    let all: FeedItem[];
+    let result: { items: FeedItem[]; relaxed: boolean };
     try {
-      all = await this.computeFeed(query, now);
+      result = await this.computeFeed(query, now);
     } catch (error) {
       if (error instanceof NotFoundException) throw error;
       this.logger.error('Erreur lors du calcul de la carte', error);
       throw new InternalServerErrorException('Impossible de charger la carte. Réessaie dans un instant.');
     }
-    return all.slice(0, MAP_LIMIT).map((it) => ({
+    return result.items.slice(0, MAP_LIMIT).map((it) => ({
       posId: it.pos.id, dishId: it.dish.id, slug: it.pos.slug, dishSlug: it.dish.slug,
       lat: it.point.lat, lng: it.point.lng, price: it.dish.priceXof, label: it.dish.name, posName: it.pos.name,
       distanceM: it.pos.distanceM, visibilityClass: it.visibilityClass, openState: it.pos.openStatus.state,
@@ -235,7 +239,7 @@ export class CatalogService {
   }
 
   /** Fil complet trié (partagé par la liste, la recherche et la carte). */
-  async computeFeed(query: FeedQueryDto, now: Date): Promise<FeedItem[]> {
+  async computeFeed(query: FeedQueryDto, now: Date): Promise<{ items: FeedItem[]; relaxed: boolean }> {
     let zone: Zone | null = null;
     if (query.zoneId) {
       zone = await this.ds.getRepository(Zone).findOne({ where: { id: query.zoneId } });
@@ -246,44 +250,79 @@ export class CatalogService {
         zone = await this.ds.getRepository(Zone).findOne({ where: { id: loc.zoneId } });
       }
       if (!zone) zone = await this.ds.getRepository(Zone).findOne({ where: { isActive: true }, order: { name: 'ASC' } });
-      if (!zone) return [];
+      if (!zone) return { items: [], relaxed: false };
     }
 
     const today = businessDate(now);
     const viewer: GeoPoint | null =
       query.lat != null && query.lng != null ? { lat: query.lat, lng: query.lng } : zoneCenter(zone.boundaryGeoJson);
     const promotedHere = await this.promotedPosIds(zone.id, today);
-    const candidates = await this.candidates(query, zone.id, viewer, promotedHere);
-    if (!candidates.length) return [];
+    let candidates = await this.candidates(query, zone.id, viewer, promotedHere);
+    const fallback = !candidates.length && !query.q && !query.bbox;
+    if (fallback) {
+      candidates = await this.ds.getRepository(PointOfSale).find({ where: { status: PosStatus.PUBLISHED } });
+    }
+    if (!candidates.length) return { items: [], relaxed: false };
 
     const ctx = await this.loadContext(candidates, zone, now, today);
     const radius = BUSINESS_RULES.search.nearbyRadiusMeters;
     const catKey = query.categoryId ? ctx.categories.get(query.categoryId)?.illustrationKey : undefined;
     const rows: (FeedItem & { tier: number; sortKey: number; unknown: boolean })[] = [];
 
+    this.fillRows(rows, candidates, query, zone, ctx, viewer, radius, catKey, fallback, today, now, false);
+
+    let relaxed = false;
+    // Fallback progressif : d'abord la zone sans filtres stricts, puis tous les POS si la zone est vraiment vide
+    if (!rows.length) {
+      relaxed = true;
+      this.fillRows(rows, candidates, query, zone, ctx, viewer, radius, catKey, fallback, today, now, true);
+      if (!rows.length && !fallback) {
+        const all = await this.ds.getRepository(PointOfSale).find({ where: { status: PosStatus.PUBLISHED } });
+        const allCtx = await this.loadContext(all, zone, now, today);
+        this.fillRows(rows, all, query, zone, allCtx, viewer, radius, catKey, true, today, now, true);
+      }
+    }
+
+    rows.sort((a, b) => a.tier - b.tier || Number(a.unknown) - Number(b.unknown) || a.sortKey - b.sortKey);
+    const items = rows.map(({ tier: _t, sortKey: _s, unknown: _u, ...item }) => item);
+    return { items, relaxed };
+  }
+
+  /** Remplit `rows` avec les plats candidats. `relaxed` = ignorer moment, openNow et budget. */
+  private fillRows(
+    rows: (FeedItem & { tier: number; sortKey: number; unknown: boolean })[],
+    candidates: PointOfSale[], query: FeedQueryDto, zone: Zone,
+    ctx: FeedContext, viewer: GeoPoint | null, radius: number,
+    catKey: string | null | undefined, fallback: boolean, today: string, now: Date,
+    relaxed: boolean,
+  ): void {
+    const seen = new Set(rows.map((r) => r.pos.id));
     for (const pos of candidates) {
+      if (seen.has(pos.id)) continue;
       const inZone = pos.zoneId === zone.id;
       const cls = this.visibilityOf(pos, zone.id, ctx);
       const pt = publicPointOf(pos);
       const dist = viewer ? distanceM(viewer, pt) : null;
-      const inPerimeter = query.bbox
+      const inPerimeter = fallback || (query.bbox
         ? pt.lng >= query.bbox[0] && pt.lat >= query.bbox[1] && pt.lng <= query.bbox[2] && pt.lat <= query.bbox[3]
-        : inZone || isPromoted(cls) || (dist != null && dist <= radius) || !!query.q;
+        : inZone || isPromoted(cls) || (dist != null && dist <= radius) || !!query.q);
       if (!inPerimeter) continue;
 
       const summary = this.posSummary(pos, ctx, dist);
       const unknown = summary.openStatus.state === 'UNKNOWN';
-      if (!isOpenToday(summary.openStatus.state) && !unknown) continue;
-      if (query.openNow === true && !isOpenNow(summary.openStatus.state) && !unknown) continue;
+      if (!relaxed) {
+        if (!isOpenToday(summary.openStatus.state) && !unknown) continue;
+        if (query.openNow === true && !isOpenNow(summary.openStatus.state) && !unknown) continue;
+      }
 
       const dishes = (ctx.dishesByPos.get(pos.id) ?? [])
         .map((d) => ({ d, card: this.dishCard(d, ctx) }))
         .filter(({ d, card }) =>
           !card.isSoldOut
-          && (query.budgetMin == null || card.priceXof >= query.budgetMin)
-          && (query.budgetMax == null || card.priceXof <= query.budgetMax)
-          && (!query.moment || d.moment === query.moment || d.moment === 'ALL_DAY')
-          && (!query.categoryId || d.categoryId === query.categoryId || (!!catKey && card.illustrationKey === catKey))
+          && (relaxed || query.budgetMin == null || card.priceXof >= query.budgetMin)
+          && (relaxed || query.budgetMax == null || card.priceXof <= query.budgetMax)
+          && (relaxed || !query.moment || d.moment === query.moment || d.moment === 'ALL_DAY')
+          && (relaxed || !query.categoryId || d.categoryId === query.categoryId || (!!catKey && card.illustrationKey === catKey))
           && (!query.q || this.textMatches(query.q, pos, d, ctx)));
       if (!dishes.length) continue;
       const best = dishes.find((x) => x.card.isSpecial) ?? dishes.sort((a, b) => a.card.priceXof - b.card.priceXof)[0];
@@ -298,9 +337,6 @@ export class CatalogService {
         point: pt, isApproximate: !pos.hasPublicPlace, tier, sortKey, unknown,
       });
     }
-
-    rows.sort((a, b) => a.tier - b.tier || Number(a.unknown) - Number(b.unknown) || a.sortKey - b.sortKey);
-    return rows.map(({ tier: _t, sortKey: _s, unknown: _u, ...item }) => item);
   }
 
   // ---------------------------------------------------------------------------
@@ -320,10 +356,11 @@ export class CatalogService {
     const pos = await this.findPublishedPos(slug, "Ce point de vente n'existe pas ou n'est plus en ligne.");
 
     try {
-      const [view, rating, coverUrl] = await Promise.all([
+      const [view, rating, coverUrl, photos] = await Promise.all([
         this.loadPosView(pos, viewerQuery, now),
         this.ratingOf(pos.id),
         this.coverUrlOf(pos.coverMediaId),
+        this.posPhotos(pos.id, pos.coverMediaId),
       ]);
 
       return {
@@ -339,6 +376,7 @@ export class CatalogService {
           rating,
           qrCode: pos.qrCode,
           coverUrl,
+          photos,
         },
         menu: view.menu,
         recentReviews: rating ? await this.recentReviews(pos.id, 3) : [],
@@ -507,6 +545,20 @@ export class CatalogService {
       select: { id: true, variants: true },
     });
     return photoPath(m?.variants);
+  }
+
+  /** Toutes les photos validées d'un point de vente (cover en premier). */
+  private async posPhotos(posId: string, coverMediaId: string | null): Promise<string[]> {
+    const rows = await this.ds.getRepository(Media).find({
+      where: { ownerType: MediaOwner.POS, ownerId: posId, status: MediaStatus.READY, deletedAt: IsNull() },
+      select: { id: true, variants: true, sortOrder: true },
+      order: { sortOrder: 'ASC' },
+    });
+    if (coverMediaId) {
+      const ci = rows.findIndex((m) => m.id === coverMediaId);
+      if (ci > 0) rows.unshift(...rows.splice(ci, 1));
+    }
+    return rows.map((m) => photoPath(m.variants)).filter((p): p is string => p !== null);
   }
 
   // ---------------------------------------------------------------------------
@@ -710,6 +762,67 @@ export class CatalogService {
       isSpecial: !!special, isSoldOut: day(dish.soldOutOn) === ctx.today,
       imageUrl: ctx.photos.get(dish.id) ?? null, illustrationKey: cat?.illustrationKey ?? null,
     };
+  }
+
+  /**
+   * Favoris enrichis du jour : résumé du point, plat du jour, statut d'ouverture.
+   * Appelé par le FavoritesController — les données lourdes (zone, specials) sont chargées en lot.
+   */
+  async favoritesToday(
+    posIds: string[],
+    notifyMap: Map<string, boolean>,
+    viewer?: { lat: number; lng: number } | null,
+  ): Promise<FavoriteTodayView[]> {
+    if (!posIds.length) return [];
+    const poses = await this.ds.getRepository(PointOfSale).find({
+      where: { id: In(posIds), status: PosStatus.PUBLISHED },
+    });
+    if (!poses.length) return [];
+
+    const zone = await this.ds.getRepository(Zone).findOneOrFail({ where: { id: poses[0].zoneId } });
+    const now = new Date();
+    const ctx = await this.loadContext(poses, zone, now, businessDate(now));
+    const viewerPt: GeoPoint | null = viewer?.lat != null && viewer?.lng != null
+      ? { lat: viewer.lat, lng: viewer.lng }
+      : zoneCenter(zone.boundaryGeoJson);
+
+    const coverIds = poses.map((p) => p.coverMediaId).filter((id): id is string => !!id);
+    const posesWithoutCover = poses.filter((p) => !p.coverMediaId).map((p) => p.id);
+    const [coverMedias, fallbackMedias] = await Promise.all([
+      coverIds.length
+        ? this.ds.getRepository(Media).find({
+            where: { id: In(coverIds), status: MediaStatus.READY, deletedAt: IsNull() },
+            select: { id: true, variants: true },
+          })
+        : Promise.resolve([]),
+      posesWithoutCover.length
+        ? this.ds.getRepository(Media).find({
+            where: { ownerType: MediaOwner.POS, ownerId: In(posesWithoutCover), status: MediaStatus.READY, deletedAt: IsNull() },
+            select: { ownerId: true, variants: true },
+            order: { sortOrder: 'ASC' },
+          })
+        : Promise.resolve([]),
+    ]);
+    const coverMap = new Map(coverMedias.map((m) => [m.id, photoPath(m.variants)]));
+    const fallbackMap = new Map<string, string>();
+    for (const m of fallbackMedias) {
+      const path = photoPath(m.variants);
+      if (path && !fallbackMap.has(m.ownerId)) fallbackMap.set(m.ownerId, path);
+    }
+
+    return poses.map((pos) => {
+      const point = publicPointOf(pos);
+      const dist = viewerPt ? distanceM(viewerPt, point) : null;
+      const summary = this.posSummary(pos, ctx, dist);
+      const dishes = ctx.dishesByPos.get(pos.id) ?? [];
+      const special = dishes.find((d) => ctx.specials.has(d.id));
+      const coverUrl = (pos.coverMediaId && coverMap.get(pos.coverMediaId)) ?? fallbackMap.get(pos.id) ?? null;
+      return {
+        pos: { ...summary, coverUrl },
+        special: special ? this.dishCard(special, ctx) : null,
+        notifyDaily: notifyMap.get(pos.id) ?? true,
+      };
+    }).sort((a, b) => Number(!!b.special) - Number(!!a.special));
   }
 
   private textMatches(q: string, pos: PointOfSale, dish: Dish, ctx: FeedContext): boolean {

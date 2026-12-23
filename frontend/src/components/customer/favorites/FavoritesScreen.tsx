@@ -82,9 +82,10 @@ export function FavoritesScreen({ initialFavorites, initialContacts }: { initial
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div><h1 className="m-0 font-display text-[32px] font-extrabold">Mes favoris</h1>
                 <div className="mt-1 text-[15px] text-ardoise">Ce qu’ils cuisinent aujourd’hui, {today}.</div></div>
+              {/* TODO: réactiver quand les notifications push seront en place
               <label className="flex items-center gap-2.5 rounded-[14px] border border-trait bg-surface px-3.5 py-2.5 text-sm font-semibold">
                 <DigestSwitch /> Recevoir leurs plats du jour vers 10h15
-              </label>
+              </label> */}
             </div>
             <Content variant="desktop" initial={initialFavorites} />
             <section id="contacts" className="flex flex-col gap-3">
@@ -104,9 +105,10 @@ export function FavoritesScreen({ initialFavorites, initialContacts }: { initial
       {me ? (
         <>
           <Content variant="mobile" initial={initialFavorites} />
+          {/* TODO: réactiver quand les notifications push seront en place
           <label className="flex items-center gap-2.5 rounded-[14px] bg-feuille-pale px-3.5 py-3">
             <span className="flex-1 text-[13px] leading-snug text-feuille-ink">Reçois leurs plats du jour chaque matin.</span><DigestSwitch />
-          </label>
+          </label> */}
         </>
       ) : <AccountGate next="/favorites" />}
     </div>

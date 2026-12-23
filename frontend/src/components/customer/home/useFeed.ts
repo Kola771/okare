@@ -21,15 +21,16 @@ export function useFeed(filters: FeedFilters, limit = 12, initial?: FeedPage) {
   const skipFirst = useRef(!!initial);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [relaxed, setRelaxed] = useState(initial?.relaxed ?? false);
 
-  const query = useCallback((c?: string): FeedQuery | null => (zoneId ? {
-    zoneId, lat: position?.lat, lng: position?.lng, budgetMin, budgetMax, openNow, limit, cursor: c,
+  const query = useCallback((c?: string): FeedQuery => ({
+    ...(zoneId ? { zoneId } : {}),
+    lat: position?.lat, lng: position?.lng, budgetMin, budgetMax, openNow, limit, cursor: c,
     moment: filters.moment, categoryId: filters.categoryId, q: filters.q || undefined,
-  } : null), [zoneId, position, budgetMin, budgetMax, openNow, limit, filters.moment, filters.categoryId, filters.q]);
+  }), [zoneId, position, budgetMin, budgetMax, openNow, limit, filters.moment, filters.categoryId, filters.q]);
 
   const load = useCallback(async () => {
     const q = query();
-    if (!q) return;
     setLoading(true);
     setError(null);
     try {
@@ -37,6 +38,7 @@ export function useFeed(filters: FeedFilters, limit = 12, initial?: FeedPage) {
       setItems(page.items);
       setTotal(page.total);
       setCursor(page.nextCursor);
+      setRelaxed(page.relaxed ?? false);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -53,8 +55,8 @@ export function useFeed(filters: FeedFilters, limit = 12, initial?: FeedPage) {
   }, [ready, load]);
 
   const loadMore = useCallback(async () => {
-    const q = cursor ? query(cursor) : null;
-    if (!q) return;
+    if (!cursor) return;
+    const q = query(cursor);
     setLoadingMore(true);
     try {
       const page = await getFeed(q);
@@ -67,5 +69,5 @@ export function useFeed(filters: FeedFilters, limit = 12, initial?: FeedPage) {
     }
   }, [cursor, query]);
 
-  return { items, total, loading: loading || !ready, loadingMore, error, hasMore: !!cursor, reload: load, loadMore };
+  return { items, total, loading: loading || !ready, loadingMore, error, hasMore: !!cursor, relaxed, reload: load, loadMore };
 }

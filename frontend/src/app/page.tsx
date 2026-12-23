@@ -11,8 +11,8 @@ export default async function HomePage() {
   const moment = momentOfDay(clock);
   const empty: FeedPage = { items: [], total: 0, nextCursor: null };
   const [feed, categories] = await Promise.all([
-    prefs.zoneId ? getFeed({ zoneId: prefs.zoneId, lat: point?.lat, lng: point?.lng, budgetMin: prefs.budgetMin, budgetMax: prefs.budgetMax, openNow: prefs.openNow, moment, limit: 12 })
-      .catch(() => empty) : empty,
+    getFeed({ zoneId: prefs.zoneId ?? undefined, lat: point?.lat, lng: point?.lng, budgetMin: prefs.budgetMin, budgetMax: prefs.budgetMax, openNow: prefs.openNow, moment, limit: 12 })
+      .catch(() => empty),
     getDishCategories().catch(() => []),
   ]);
   return (
