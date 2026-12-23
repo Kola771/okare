@@ -8,6 +8,7 @@ import type { FeedPage } from '@/lib/api';
 import { useEffect, useMemo, useState } from 'react';
 import { BudgetChips, OpenNowChip } from './Filters';
 import { FeedList } from './FeedList';
+import { PriceFilterChip } from './PriceFilterSheet';
 import { useFeed } from './useFeed';
 
 /** `q` et la première page de résultats viennent de la page serveur (spec 0ter.9). */
@@ -36,7 +37,7 @@ export function SearchScreen({ q, initial }: { q: string; initial: FeedPage | un
         )}
       </div>
       <div className="no-scrollbar flex items-center gap-2 overflow-x-auto">
-        <BudgetChips variant="dark" /><span className="mx-1 h-[26px] w-px shrink-0 bg-trait" /><OpenNowChip />
+        <BudgetChips variant="dark" /><PriceFilterChip /><span className="mx-1 h-[26px] w-px shrink-0 bg-trait" /><OpenNowChip />
       </div>
       {q ? (
         <FeedList feed={feed} source="SEARCH"

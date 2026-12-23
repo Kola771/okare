@@ -1,6 +1,7 @@
 'use client';
 
 /** Liste du fil avec tous ses états : chargement, erreur, hors connexion, vide, pagination. */
+import { useEffect, useRef } from 'react';
 import type { FeedItem } from '@/lib/api';
 import { useViewer } from '@/components/providers/ViewerProvider';
 import { EmptyState, ErrorState, LoadingList } from '@/components/ui/States';
@@ -21,6 +22,16 @@ interface Props {
 
 export function FeedList({ feed, hoveredId, onHover, withFavorites = false, source = 'HOME', emptyText }: Props) {
   const { openNow, setOpenNow, budgetMin, budgetMax, setBudget, setBudgetRange } = useViewer();
+  const sentinelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !feed.hasMore || feed.loadingMore) return;
+    const obs = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) feed.loadMore(); }, { rootMargin: '200px' });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [feed.hasMore, feed.loadingMore, feed.loadMore]);
+
   if (feed.loading) return <LoadingList count={4} className="h-32" />;
   if (feed.error) return <ErrorState message={feed.error} onRetry={feed.reload} />;
   if (!feed.items.length) {
@@ -38,15 +49,15 @@ export function FeedList({ feed, hoveredId, onHover, withFavorites = false, sour
     );
   }
 
-  const more = feed.hasMore && (
-    <button type="button" onClick={feed.loadMore} disabled={feed.loadingMore}
-      className="min-h-12 justify-self-center rounded-[14px] border border-bordure-douce bg-surface px-6 text-sm font-bold disabled:opacity-60">
-      {feed.loadingMore ? 'Chargement…' : `Voir ${feed.total - feed.items.length} autres points`}
-    </button>
+  const relaxedBanner = feed.relaxed && (
+    <div className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-800 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-200">
+      Aucun plat ne correspond exactement à tes filtres. Voici d’autres suggestions.
+    </div>
   );
 
   return (
     <>
+      {relaxedBanner}
       {/* Mobile < 768 px : une grande carte puis des lignes compactes (écran 1). */}
       <div className="flex flex-col gap-3.5 md:hidden">
         {feed.items.map((it: FeedItem, i) => (
@@ -62,7 +73,9 @@ export function FeedList({ feed, hoveredId, onHover, withFavorites = false, sour
           <FeedCard key={it.pos.id} item={it} selected={hoveredId === it.pos.id} onHover={onHover} priority={i === 0} source={source} />
         ))}
       </div>
-      {more && <div className="grid">{more}</div>}
+      {feed.hasMore && <div ref={sentinelRef} className="grid">
+        {feed.loadingMore && <LoadingList count={2} className="h-32" />}
+      </div>}
     </>
   );
 }

@@ -84,6 +84,8 @@ export interface PosPage {
     qrCode: string;
     /** Photo de l'entrée (variante `card`), null si aucune. */
     coverUrl: string | null;
+    /** Toutes les photos validées du point (cover en premier), chemins relatifs `/uploads/…`. */
+    photos: string[];
   };
   menu: DishCard[];
   recentReviews: ReviewView[];
@@ -124,4 +126,13 @@ export interface FeedPage {
   items: FeedItem[];
   nextCursor: string | null;
   total: number;
+  /** true si les filtres ont été relâchés pour trouver des résultats. */
+  relaxed?: boolean;
+}
+
+/** Favori enrichi (GET /favorites/today) — même forme que `FavoriteToday` du frontend. */
+export interface FavoriteTodayView {
+  pos: PosSummary & { coverUrl: string | null };
+  special: DishCard | null;
+  notifyDaily: boolean;
 }

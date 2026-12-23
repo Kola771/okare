@@ -10,6 +10,7 @@ import { BackButton, FavoriteButton, ShareButton } from './HeroActions';
 import { HoursCard } from './HoursCard';
 import { LocationCard } from './LocationCard';
 import { MenuList } from './MenuList';
+import { PosCarousel } from './PosCarousel';
 import { PosContact } from './PosContact';
 import { PosInfo } from './PosInfo';
 import { ReportLink } from './ReportSheet';
@@ -21,7 +22,8 @@ export function PosScreen({ initial, source, nowIso }: { initial: PosPage; sourc
   const clock = new Date(nowIso);
   const { pos, menu } = data;
   const cover = menu.find((d) => d.isSpecial) ?? menu[0];
-
+  const photos = pos.photos?.length ? pos.photos : pos.coverUrl ? [pos.coverUrl] : [];
+  const fallbackUrl = pos.coverUrl ?? cover?.imageUrl;
 
   const actions = (
     <div className="flex gap-2">
@@ -30,16 +32,20 @@ export function PosScreen({ initial, source, nowIso }: { initial: PosPage; sourc
     </div>
   );
 
+  const heroImage = photos.length > 1
+    ? <PosCarousel photos={photos} alt={pos.name} />
+    : <DishImage illustrationKey={cover?.illustrationKey} imageUrl={fallbackUrl} alt={pos.name} priority />;
+
   return (
     <>
       <div className="relative h-[170px] shrink-0 lg:hidden">
-        <DishImage illustrationKey={cover?.illustrationKey} imageUrl={pos.coverUrl ?? cover?.imageUrl} alt={`${pos.name}`} priority />
-        <div className="absolute inset-x-4 top-3.5 flex justify-between"><BackButton />{actions}</div>
+        {heroImage}
+        <div className="absolute inset-x-4 top-3.5 z-20 flex justify-between"><BackButton />{actions}</div>
       </div>
       <div className="mx-auto flex w-full max-w-[1240px] flex-col gap-3 px-5 pb-6 pt-4 lg:gap-[22px] lg:px-8 lg:pb-10 lg:pt-6">
         <div className="relative hidden h-[240px] overflow-hidden rounded-[22px] lg:block">
-          <DishImage illustrationKey={cover?.illustrationKey} imageUrl={pos.coverUrl ?? cover?.imageUrl} alt={`${pos.name}`} priority />
-          <div className="absolute right-4 top-4">{actions}</div>
+          {heroImage}
+          <div className="absolute right-4 top-4 z-20">{actions}</div>
         </div>
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:gap-7">
           <main className="flex min-w-0 flex-1 flex-col gap-3 lg:gap-[18px]">

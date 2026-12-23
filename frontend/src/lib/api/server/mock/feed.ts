@@ -51,15 +51,15 @@ function score(pos: PointOfSale, dist: number | null, hasSpecial: boolean, now: 
 export function computeFeed(query: FeedQuery, now: Date): FeedItem[] {
   const viewer = query.lat != null && query.lng != null
     ? { lat: query.lat, lng: query.lng }
-    : mockExtras.zoneCenters[query.zoneId] ?? null;
+    : (query.zoneId ? mockExtras.zoneCenters[query.zoneId] : null) ?? null;
   const catKey = query.categoryId ? db.dishCategories.find((c) => c.id === query.categoryId)?.illustrationKey : undefined;
   const radius = BUSINESS_RULES.search.nearbyRadiusMeters;
   const rows: (FeedItem & { tier: number; sortKey: number; unknown: boolean })[] = [];
 
   for (const pos of visiblePos()) {
     if (query.type && pos.type !== query.type) continue;
-    const inZone = pos.zoneId === query.zoneId;
-    const cls = visibilityOf(pos, query.zoneId, now);
+    const inZone = !!query.zoneId && pos.zoneId === query.zoneId;
+    const cls = visibilityOf(pos, query.zoneId ?? pos.zoneId, now);
     const dist = viewer ? distanceM(viewer, publicPointOf(pos)) : null;
     const pt = publicPointOf(pos);
     const inBox = query.bbox && pt.lng >= query.bbox[0] && pt.lat >= query.bbox[1] && pt.lng <= query.bbox[2] && pt.lat <= query.bbox[3];

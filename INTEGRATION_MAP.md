@@ -5,11 +5,35 @@
 >
 > **Légende** : ✅ = endpoint CRUD existant · 🔧 = existe mais à adapter/enrichir · ❌ = endpoint manquant à créer
 >
-> **Date** : 30/11/2026 · **Dernière mise à jour** : 15/12/2026
+> **Date** : 30/11/2026 · **Dernière mise à jour** : 23/12/2026
 
 ---
 
 ## Changelog
+
+### Branche `fix/corrections-dec-23` — Feed, recherche, favoris, carrousel (23/12/2026)
+
+#### Feed accueil (`/`)
+- **Fallback progressif** : quand les filtres stricts (budget, moment, openNow, catégorie) ne donnent aucun résultat et qu'il n'y a pas de recherche textuelle : d'abord relâcher les filtres dans la zone, puis si toujours vide, charger tous les POS publiés avec filtres relâchés. Flag `relaxed: boolean` ajouté à `FeedPage`.
+- **Bannière relaxed** : le frontend affiche « Aucun plat ne correspond exactement à tes filtres. Voici d'autres suggestions. » quand `relaxed=true`.
+- **Guard zoneId retiré** : `page.tsx` appelle toujours `getFeed` même sans zone sélectionnée. `FeedQuery.zoneId` rendu optionnel côté frontend.
+- **Scroll infini** : `IntersectionObserver` (200px rootMargin) remplace le bouton « Voir X autres points ».
+- Fichiers : `backend/src/catalog/catalog.service.ts`, `backend/src/catalog/catalog.types.ts`, `frontend/src/app/page.tsx`, `frontend/src/components/customer/home/FeedList.tsx`, `frontend/src/components/customer/home/useFeed.ts`, `frontend/src/lib/api/dto.ts`.
+
+#### Recherche (`/search?q=`)
+- **`search()` connecté au backend** : appelle `GET /catalog/feed` avec paramètre `q` via `catalogGet` quand `backendEnabled()`. Pas de endpoint séparé `/catalog/search` — le feed gère déjà la recherche full-text.
+- **Recherche cross-zones** : guard `zoneId` retiré dans `search/page.tsx`. Le backend charge tous les POS publiés quand `q` est présent (pas de filtre zone dans `candidates`).
+- **Chip « Budget précis »** ajouté sur la page recherche (même popup `PriceFilterSheet` que l'accueil).
+- Fichiers : `frontend/src/lib/api/server/catalog.ts`, `frontend/src/app/search/page.tsx`, `frontend/src/components/customer/home/SearchScreen.tsx`.
+
+#### Favoris (`/favorites`)
+- **`setFavoritesDigest` connecté au backend** : appelle `PATCH /auth/me` avec `{ notifyFavorites: enabled }` quand `backendEnabled()`.
+- **Toggle notifications masqué** : « Recevoir leurs plats du jour vers 10h15 » caché (mobile + desktop) car les notifications push ne sont pas encore implémentées.
+- Fichiers : `frontend/src/lib/api/server/favorites.ts`, `frontend/src/components/customer/favorites/FavoritesScreen.tsx`.
+
+#### Carrousel POS
+- **CSS scroll-snap** avec autoplay (3s) pour les photos de couverture des POS sur la fiche détail.
+- Fichiers : `frontend/src/components/customer/pos/PosCarousel.tsx`.
 
 ### Branche `feat/api-integrations` — Profil vendeur, claims, signalements (15/12/2026)
 
@@ -238,7 +262,7 @@ Pattern : chaque contrôleur passe `User` (et non `user.id`) au service. Le serv
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `search(query)` | `GET /api/v1/catalog/search?q=&zoneId=&lat=&lng=…` | ❌ | **Créer** dans `CatalogController`. Recherche full-text sur nom du plat, nom du POS, catégorie de plat. Phase 1 : `ILIKE '%q%'` ; phase 2 : `tsvector`. |
+| `search(query)` | `GET /api/v1/catalog/feed?q=&lat=&lng=…` | ✅ INTÉGRÉ | Utilise le même endpoint que le feed (`/catalog/feed`) avec le paramètre `q`. Recherche full-text (ILIKE) sur nom du plat, nom du POS, quartier, zone. Cross-zones : pas de filtre zone quand `q` est présent. |
 
 ---
 
@@ -774,7 +798,7 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 | 8 | `GET /catalog/pos/:slug` | ✅ fait |
 | 9 | `GET /catalog/pos/:slug/dish/:dishSlug` | ✅ fait |
 | 10 | `GET /catalog/map` | ✅ fait |
-| 11 | `GET /catalog/search` | ❌ créer |
+| 11 | `GET /catalog/feed?q=` (recherche) | ✅ intégré |
 | 12 | `GET /catalog/qr/:code` | ❌ créer |
 | 13 | `GET /catalog/locate` | ✅ fait + intégré |
 | 14 | `GET /catalog/report/:token` | ❌ créer |
@@ -843,15 +867,15 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 
 ---
 
-## Compteur final (mis à jour 15/12/2026)
+## Compteur final (mis à jour 23/12/2026)
 
 | Catégorie | ❌ Créer | 🔧 Adapter | ✅ Fait |
 |---|---|---|---|
 | Auth (P0) | 1 | 5 | — |
-| Catalog public (P1) | 3 | — | 7 |
+| Catalog public (P1) | 2 | — | 8 |
 | Vendeur (P2) | 5 | — | 8 |
 | Client enrichi (P3) | 3 | — | — |
 | Dashboard admin (P4) | 6 | 1 | 9 |
 | CRUDs existants | — | 6 | 8 |
 | Maintenance | — | — | 2 |
-| **Total** | **18** | **12** | **34** |
+| **Total** | **17** | **12** | **35** |

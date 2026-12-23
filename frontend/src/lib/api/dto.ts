@@ -60,10 +60,11 @@ export interface FeedPage {
   items: FeedItem[];
   nextCursor: string | null;
   total: number;
+  relaxed?: boolean;
 }
 
 export interface FeedQuery {
-  zoneId: Uuid;
+  zoneId?: Uuid;
   lat?: number;
   lng?: number;
   budgetMin?: number | null;
@@ -120,6 +121,8 @@ export interface PosPage {
     qrCode: string;
     /** Photo de l'entrée validée (null : aucune, ou en relecture). */
     coverUrl: string | null;
+    /** Toutes les photos validées du point (cover en premier). */
+    photos: string[];
   };
   menu: DishCard[];
   recentReviews: ReviewView[];
@@ -151,7 +154,7 @@ export interface PendingFollowUp {
 }
 
 export interface FavoriteToday {
-  pos: PosSummary;
+  pos: PosSummary & { coverUrl: string | null };
   special: DishCard | null;
   notifyDaily: boolean;
 }
