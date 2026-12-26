@@ -6,7 +6,7 @@ import { db } from '@/mocks';
 import { addDays, businessDate, daysInclusive } from '@/shared/time';
 import type { StatsReport, VendorHome } from '../seller-dto';
 import { ApiError, ERR } from '../errors';
-import { api } from './http';
+import { api, backendEnabled } from './http';
 import { assertPos, contactsBetween, currentVendor } from './mock/manage';
 import { mockNow, newId, persist, simulate } from './mock/runtime';
 
@@ -18,6 +18,11 @@ export const getVendorMe = (): Promise<VendorHome> => api<VendorHome>('/vendors/
  * ou sur la période `range` (jours AAAA-MM-JJ inclus). Comparaison avec la période de même durée juste avant.
  */
 export function getPosStats(posId: string | 'all', days = 30, range?: { from: string; to: string }): Promise<StatsReport> {
+  if (backendEnabled()) {
+    const query: Record<string, string | number> = { days };
+    if (range) { query.from = range.from; query.to = range.to; }
+    return api<StatsReport>(`/pos-stats/${posId}/report`, { query });
+  }
   return simulate(() => {
     let ids: string[];
     if (posId === 'all') {

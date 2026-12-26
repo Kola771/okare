@@ -197,6 +197,7 @@ function countScan(posId: string) {
 
 /** GET /q/:code — redirection QR (12.6) : slug du point, `revoked` si le code n'est plus valide. */
 export function resolveQrCode(code: string): Promise<{ slug: string | null; unavailable: boolean }> {
+  if (backendEnabled()) return apiGet<{ slug: string | null; unavailable: boolean }>(`/catalog/qr/${encodeURIComponent(code)}`);
   return simulate(() => {
     const pos = db.pointsOfSale.find((p) => p.qrCode === code.toUpperCase() && !p.deletedAt);
     if (!pos) return { slug: null, unavailable: false };

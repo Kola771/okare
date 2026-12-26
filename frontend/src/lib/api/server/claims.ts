@@ -36,6 +36,7 @@ function link(vendorId: string, user: User, by: User) {
 
 /** L'agent génère un code à 6 chiffres valable 72 h, à envoyer au vendeur par WhatsApp. */
 export function createClaimCode(vendorId: string): Promise<{ code: string; expiresAt: string; whatsappUrl: string }> {
+  if (backendEnabled()) return api<{ code: string; expiresAt: string; whatsappUrl: string }>('/claim-requests/claim-code', { method: 'POST', body: { vendorId } });
   return simulate(() => {
     const { user } = requireTeam('pos.update');
     const v = vendorOrThrow(vendorId);
@@ -52,6 +53,7 @@ export function createClaimCode(vendorId: string): Promise<{ code: string; expir
 
 /** Le vendeur saisit son code : rattachement immédiat. */
 export function claimWithCode(code: string): Promise<{ vendorName: string }> {
+  if (backendEnabled()) return api<{ vendorName: string }>('/claim-requests/by-code', { method: 'POST', body: { code: code.replace(/\s/g, '') } });
   return simulate(() => {
     const user = requireUser();
     const c = db.claimCodes.find((x) => x.code === code.replace(/\s/g, ''));
@@ -67,6 +69,11 @@ export function claimWithCode(code: string): Promise<{ vendorName: string }> {
 
 /** Sans code : demande avec le numéro de la fiche, acceptée par un admin. */
 export function requestClaim(phone: string): Promise<{ vendorName: string }> {
+  if (backendEnabled()) {
+    const e164 = normalizePhone(phone);
+    if (!e164) throw new ApiError(ERR.VALIDATION, 'Numéro invalide.', 400, { phone: '10 chiffres commençant par 01.' });
+    return api<{ vendorName: string }>('/claim-requests/by-phone', { method: 'POST', body: { phone: e164 } });
+  }
   return simulate(() => {
     const user = requireUser();
     const e164 = normalizePhone(phone);
@@ -87,6 +94,7 @@ export function requestClaim(phone: string): Promise<{ vendorName: string }> {
 export interface MyClaim { id: string; vendorName: string; status: ClaimStatus; createdAt: string; byCode: boolean }
 
 export function getMyClaims(): Promise<MyClaim[]> {
+  if (backendEnabled()) return api<MyClaim[]>('/claim-requests/mine');
   return simulate(() => {
     const user = requireUser();
     return db.claimRequests.filter((r) => r.userId === user.id).map((r) => ({

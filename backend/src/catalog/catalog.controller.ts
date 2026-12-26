@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Get, Param, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Headers, Param, Query } from '@nestjs/common';
 import { CatalogService } from './catalog.service';
 import { FeedQueryDto } from './dto/feed-query.dto';
 import { ViewerQueryDto } from './dto/viewer-query.dto';
@@ -58,6 +58,15 @@ export class CatalogController {
    * 404 si le point n'existe pas, est supprimé ou n'est pas publié.
    * Ex. : GET /catalog/pos/chez-tantie-awa?lat=6.36&lng=2.42
    */
+  /** QR code (12.6) : résout un code QR en slug de POS, incrémente les scans. Public. */
+  @Get('qr/:code')
+  resolveQr(
+    @Param('code') code: string,
+    @Headers('x-okare-device') deviceId?: string,
+  ): Promise<{ slug: string | null; unavailable: boolean }> {
+    return this.catalogService.resolveQr(code, deviceId ?? null);
+  }
+
   @Get('pos/:slug')
   getPos(@Param('slug') slug: string, @Query() viewer: ViewerQueryDto): Promise<PosPage> {
     return this.catalogService.getPos(slug, viewer);

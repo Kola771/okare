@@ -291,9 +291,9 @@ Voir **section 0 — AUTH** ci-dessus.
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `claimWithCode(code)` | `POST /api/v1/claim-requests/by-code` | ❌ | **Créer** : vérifier le code 6 chiffres, lier vendor → user, donner le rôle VENDOR. |
-| `requestClaim(phone)` | `POST /api/v1/claim-requests/by-phone` | ❌ | **Créer** : cherche le vendeur par `contactPhone`, crée une demande PENDING. |
-| `getMyClaims` | `GET /api/v1/claim-requests/mine` | ❌ | **Créer** : retourne les demandes de l'utilisateur connecté avec `vendorName`. |
+| `claimWithCode(code)` | `POST /api/v1/claim-requests/by-code` | ✅ INTÉGRÉ | Vérifie code 6 chiffres, lie vendor → user, donne le rôle VENDOR. Rejette les autres demandes PENDING. |
+| `requestClaim(phone)` | `POST /api/v1/claim-requests/by-phone` | ✅ INTÉGRÉ | Cherche le vendeur par contactPhone, crée une demande PENDING. Doublon détecté. Audit log. |
+| `getMyClaims` | `GET /api/v1/claim-requests/mine` | ✅ INTÉGRÉ | Retourne les demandes de l'utilisateur connecté avec vendorName. |
 
 **Adaptations** :
 - Le `ClaimRequestsController` actuel est orienté admin (findAll, findPending). Il faut ajouter les routes CLIENT.
@@ -322,7 +322,7 @@ Voir **section 0 — AUTH** ci-dessus.
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `resolveQrCode` | `GET /api/v1/catalog/qr/:code` | ❌ | **Créer** (public, sans auth) : cherche le POS par `qrCode`, incrémente `qrScans` dans `pos_daily_stats` (une fois par appareil/heure via cookie `okare_device`). Retourne `{ slug, unavailable }`. |
+| `resolveQrCode` | `GET /api/v1/catalog/qr/:code` | ✅ INTÉGRÉ | Public, sans auth. Cherche le POS par `qrCode`, incrémente `qrScans` dans `pos_daily_stats` via `deviceId` header. Retourne `{ slug, unavailable }`. |
 
 ---
 
@@ -469,7 +469,7 @@ Lecture seule — utilise `getManagedPos` qui retourne `qrCode`. Pas d'appel API
 
 | Fonction mock | Endpoint backend | Statut | À faire |
 |---|---|---|---|
-| `getPosStats` | `GET /api/v1/points-of-sale/:id/stats?from=&to=&days=` | ❌ | **Créer** : le CRUD `pos-stats` retourne des lignes brutes. Il faut un **endpoint agrégé** qui calcule `StatsReport` (sommes, comparaison période précédente, byDay[], byDish[], byPos[]). Le cas `posId='all'` (tous les POS du vendeur) n'existe pas non plus. |
+| `getPosStats` | `GET /api/v1/pos-stats/:posId/report?from=&to=&days=` | ✅ INTÉGRÉ | Endpoint agrégé `StatsReport` : sommes, comparaison période précédente, byDay[], byDish[], byPos[]. `posId='all'` retourne tous les POS du vendeur connecté. |
 | `createShareLink` | `POST /api/v1/stats-share-links` | ✅ | Existe. Doit générer un token unique et retourner `{ url: /r/{token}, token }`. |
 
 ---
@@ -509,7 +509,7 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 **Endpoints spécifiques agent** :
 | Fonction | Endpoint | Statut | À faire |
 |---|---|---|---|
-| `createClaimCode(vendorId)` | `POST /api/v1/claim-requests/claim-code` | ❌ | **Créer** : l'agent/admin génère un code 6 chiffres pour un vendeur, retourne le code + URL WhatsApp. |
+| `createClaimCode(vendorId)` | `POST /api/v1/claim-requests/claim-code` | ✅ INTÉGRÉ | Agent/admin génère un code 6 chiffres, retourne code + URL WhatsApp. Expire les anciens codes. Audit log. |
 
 **Adaptations** :
 - La logique de scope (filtrer les requêtes de l'agent à ses zones) doit être ajoutée dans chaque endpoint de liste du dashboard. Chaque requête vérifie `agent_zones` pour le rôle `FIELD_AGENT`.
@@ -590,7 +590,7 @@ L'agent a accès à `/dashboard` mais filtré par `agent_zones` (table de liaiso
 | `getVendor` | `GET /api/v1/vendors/:id` + `GET /api/v1/points-of-sale/vendor/:vendorId` | ✅ INTÉGRÉ | Rendu serveur, données API. |
 | `getVendorPos` | `GET /api/v1/points-of-sale/vendor/:vendorId` | ✅ INTÉGRÉ | Liste des POS du vendeur avec zone. |
 | `createPos` (vendeur) | `POST /api/v1/points-of-sale` | ✅ INTÉGRÉ | Nouveau POS via `/dashboard/vendors/[vendorId]/point/new`, `vendorId` passé au wizard. |
-| `createClaimCode` | `POST /api/v1/claim-requests/claim-code` | ❌ | Voir section 3.2. |
+| `createClaimCode` | `POST /api/v1/claim-requests/claim-code` | ✅ INTÉGRÉ | Voir section 3.2. |
 
 ---
 
@@ -799,7 +799,7 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 | 9 | `GET /catalog/pos/:slug/dish/:dishSlug` | ✅ fait |
 | 10 | `GET /catalog/map` | ✅ fait |
 | 11 | `GET /catalog/feed?q=` (recherche) | ✅ intégré |
-| 12 | `GET /catalog/qr/:code` | ❌ créer |
+| 12 | `GET /catalog/qr/:code` | ✅ intégré |
 | 13 | `GET /catalog/locate` | ✅ fait + intégré |
 | 14 | `GET /catalog/report/:token` | ❌ créer |
 | 15 | `GET /dish-categories` (rendre public) | ✅ fait |
@@ -811,16 +811,16 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 | 17 | `GET /vendors/me` | ✅ fait |
 | 18 | `PATCH /vendors/me` | ✅ fait |
 | 19 | `GET /points-of-sale/:id/managed` | ✅ fait |
-| 20 | `GET /points-of-sale/:id/stats` (agrégé) | ❌ créer |
+| 20 | `GET /pos-stats/:posId/report` (agrégé) | ✅ intégré |
 | 21 | `POST /points-of-sale/check-duplicates` | ✅ fait |
 | 22 | `POST /dishes/:id/action` | ✅ couvert par `PATCH/DELETE /dishes/:id` + `/daily-specials` |
 | 23 | `POST /points-of-sale/:id/repeat-specials` | ✅ couvert par `/daily-specials` |
 | 24 | `PATCH /points-of-sale/:id/prices-checked` | ✅ couvert par `PATCH /points-of-sale/:id` |
 | 25 | `PUT /points-of-sale/:id/day-status` | ✅ couvert par `/pos-day-overrides` |
-| 26 | `POST /claim-requests/claim-code` | ❌ créer |
-| 27 | `POST /claim-requests/by-code` | ❌ créer |
-| 28 | `POST /claim-requests/by-phone` | ❌ créer |
-| 29 | `GET /claim-requests/mine` | ❌ créer |
+| 26 | `POST /claim-requests/claim-code` | ✅ intégré |
+| 27 | `POST /claim-requests/by-code` | ✅ intégré |
+| 28 | `POST /claim-requests/by-phone` | ✅ intégré |
+| 29 | `GET /claim-requests/mine` | ✅ intégré |
 
 ### P3 — Espace client (enrichissements)
 | # | Endpoint | Type |
@@ -867,15 +867,15 @@ Le super-admin utilise toutes les vues du dashboard (sections 4.1 à 4.15) sans 
 
 ---
 
-## Compteur final (mis à jour 23/12/2026)
+## Compteur final (mis à jour 26/12/2026)
 
 | Catégorie | ❌ Créer | 🔧 Adapter | ✅ Fait |
 |---|---|---|---|
 | Auth (P0) | 1 | 5 | — |
-| Catalog public (P1) | 2 | — | 8 |
-| Vendeur (P2) | 5 | — | 8 |
+| Catalog public (P1) | 1 | — | 9 |
+| Vendeur (P2) | — | — | 13 |
 | Client enrichi (P3) | 3 | — | — |
 | Dashboard admin (P4) | 6 | 1 | 9 |
 | CRUDs existants | — | 6 | 8 |
 | Maintenance | — | — | 2 |
-| **Total** | **17** | **12** | **35** |
+| **Total** | **11** | **12** | **41** |

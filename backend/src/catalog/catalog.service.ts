@@ -13,6 +13,7 @@ import { DishCategory } from '@/entities/dish-category.entity';
 import { Media, MediaOwner, MediaStatus } from '@/entities/media.entity';
 import { Neighborhood } from '@/entities/neighborhood.entity';
 import { PointOfSale, PosStatus } from '@/entities/point-of-sale.entity';
+import { PosDailyStats } from '@/entities/pos-daily-stats.entity';
 import { PosDayOverride } from '@/entities/pos-day-override.entity';
 import { PublicHoliday } from '@/entities/public-holiday.entity';
 import { Report, ReportReason } from '@/entities/report.entity';
@@ -35,6 +36,21 @@ import { getVisibilityClass, isPromoted, tierOf, type PosAd, type VisibilityClas
 const PAGE = 12;
 /** La carte n'est pas paginée : au plus 200 marqueurs. */
 const MAP_LIMIT = 200;
+
+// shortcut: in-memory dedup, lost on restart — upgrade to Redis when running multiple instances
+const qrSeen = new Map<string, number>();
+const QR_TTL_MS = 3_600_000;
+function qrDedup(deviceId: string, posId: string): boolean {
+  const key = `${deviceId}|${posId}`;
+  const now = Date.now();
+  const last = qrSeen.get(key);
+  if (last && now - last < QR_TTL_MS) return false;
+  qrSeen.set(key, now);
+  if (qrSeen.size > 10_000) {
+    for (const [k, t] of qrSeen) { if (now - t > QR_TTL_MS) qrSeen.delete(k); }
+  }
+  return true;
+}
 
 /** Colonnes 'date' : chaîne 'YYYY-MM-DD' en PostgreSQL, parfois Date en MySQL. */
 const day = (v: string | Date | null): string | null =>
@@ -845,5 +861,31 @@ export class CatalogService {
     if (checkedDays > BUSINESS_RULES.freshness.penaltyDays) s *= 0.5;
     if (pos.responseRate != null && pos.responseRate < BUSINESS_RULES.response.lowThreshold) s *= 0.6;
     return s;
+  }
+
+  /**
+   * QR code (12.6) : cherche le POS par code, incrémente qrScans (une fois par appareil/heure via deviceId).
+   * Public, sans auth.
+   */
+  async resolveQr(code: string, deviceId: string | null): Promise<{ slug: string | null; unavailable: boolean }> {
+    const pos = await this.ds.getRepository(PointOfSale).findOneBy({ qrCode: code.toUpperCase() });
+    if (!pos || pos.deletedAt) return { slug: null, unavailable: false };
+    if (pos.status === PosStatus.PUBLISHED && deviceId && qrDedup(deviceId, pos.id)) {
+      const today = businessDate(new Date());
+      const repo = this.ds.getRepository(PosDailyStats);
+      try {
+        let row = await repo.findOneBy({ posId: pos.id, businessDate: today });
+        if (row) {
+          row.qrScans += 1;
+          await repo.save(row);
+        } else {
+          row = repo.create({ posId: pos.id, businessDate: today, qrScans: 1 });
+          await repo.save(row);
+        }
+      } catch (e) {
+        this.logger.warn(`QR scan count failed for ${pos.id}`, e);
+      }
+    }
+    return { slug: pos.slug, unavailable: pos.status !== PosStatus.PUBLISHED };
   }
 }

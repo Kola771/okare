@@ -29,6 +29,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
     requireAuth({
       title: posName,
       subtitle: 'Ajouter à mes favoris',
+      kind: 'favorite',
       run: async () => {
         const fav = ids.has(posId);
         setIds((s) => {

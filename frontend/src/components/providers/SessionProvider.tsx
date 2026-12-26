@@ -14,6 +14,7 @@ export interface AuthIntent {
   title?: string;
   subtitle?: string;
   illustrationKey?: string | null;
+  kind?: 'order' | 'favorite' | 'report';
   run: () => void | Promise<void>;
 }
 

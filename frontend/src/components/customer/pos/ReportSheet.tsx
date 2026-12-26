@@ -34,7 +34,7 @@ export function ReportLink({ posId, posName, dishId }: { posId: string; posName:
 
   return (
     <>
-      <button type="button" onClick={() => requireAuth({ title: posName, subtitle: 'Signaler un problème', run: () => setOpen(true) })}
+      <button type="button" onClick={() => requireAuth({ title: posName, subtitle: 'Signaler un problème', kind: 'report', run: () => setOpen(true) })}
         className="self-center text-[13px] text-ardoise underline">
         Signaler une erreur ou une fermeture
       </button>
