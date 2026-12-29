@@ -20,6 +20,13 @@ const STATUS: Record<AdminClaimRow['status'], [string, 'warn' | 'ok' | 'bad' | '
   PENDING: ['En attente', 'warn'], APPROVED: ['Acceptée', 'ok'], REJECTED: ['Refusée', 'bad'], EXPIRED: ['Expirée', 'neutral'],
 };
 
+function waVerifyUrl(c: AdminClaimRow) {
+  const phone = c.requester.phone.replace(/[^+\d]/g, '').replace('+', '');
+  const msg = `Bonjour ${c.requester.name}, vous avez fait une demande de rattachement pour la fiche "${c.vendor.contactName ?? c.vendor.name}" sur OKARE. `
+    + 'Pouvez-vous nous envoyer une preuve que c\'est bien votre point de vente ? (photo du lieu, carte de visite, facture…) Merci !';
+  return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+}
+
 export function ClaimsScreen() {
   const toast = useToast();
   const list = useApi(listClaims, []);
@@ -37,7 +44,8 @@ export function ClaimsScreen() {
   const cols: Column<AdminClaimRow>[] = [
     { key: 'v', label: 'Fiche vendeur', render: (c) => <><Link href={`/dashboard/vendors/${c.vendor.id}`} className="font-bold text-charbon">{c.vendor.contactName ?? c.vendor.name}</Link>
       <span className="block text-xs text-ardoise">{c.vendor.points.join(', ')} · {c.vendor.phone}</span></> },
-    { key: 'u', label: 'Compte demandeur', render: (c) => <><b className="block">{c.requester.name}</b><span className="text-xs text-ardoise">{c.requester.phone}</span></> },
+    { key: 'u', label: 'Compte demandeur', render: (c) => <><b className="block">{c.requester.name}</b>
+      <a href={waVerifyUrl(c)} target="_blank" rel="noopener noreferrer" className="text-xs text-piment underline">{c.requester.phone}</a></> },
     { key: 'm', label: 'Vérification', render: (c) => (c.byCode ? <Pill tone="ok">code de l’agent</Pill>
       : c.samePhone ? <Pill tone="ok">même numéro</Pill> : <Pill tone="bad">numéro différent</Pill>) },
     { key: 'd', label: 'Demande', render: (c) => ago(c.createdAt) },
@@ -71,7 +79,8 @@ export function ClaimsScreen() {
                 <Pill tone={STATUS[c.status][1]}>{STATUS[c.status][0]}</Pill>
               </div>
               <div className="flex items-center justify-between text-sm">
-                <div><b className="block text-xs">{c.requester.name}</b><span className="text-xs text-ardoise">{c.requester.phone}</span></div>
+                <div><b className="block text-xs">{c.requester.name}</b>
+                  <a href={waVerifyUrl(c)} target="_blank" rel="noopener noreferrer" className="text-xs text-piment underline">{c.requester.phone}</a></div>
                 {c.byCode ? <Pill tone="ok">code agent</Pill> : c.samePhone ? <Pill tone="ok">même n°</Pill> : <Pill tone="bad">n° différent</Pill>}
               </div>
               <div className="flex items-center justify-between text-xs text-ardoise">

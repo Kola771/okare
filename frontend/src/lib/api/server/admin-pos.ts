@@ -161,6 +161,18 @@ export async function getVendorPos(vendorId: string): Promise<VendorPosRow[]> {
   }));
 }
 
+export async function createVendor(input: { displayName: string; contactPhone: string; email?: string }): Promise<{ id: string }> {
+  return api<{ id: string }>('/vendors', { method: 'POST', body: input });
+}
+
+export async function deleteVendor(vendorId: string): Promise<void> {
+  await api(`/vendors/${vendorId}`, { method: 'DELETE' });
+}
+
+export async function restoreVendor(vendorId: string): Promise<void> {
+  await api(`/vendors/${vendorId}/restore`, { method: 'PATCH' });
+}
+
 /** Historique d'un point de vente (journal d'audit filtré) — onglet « Historique » de DB3. */
 interface PosHistoryApiRow { id: string; at: string; who: string; role: string; action: string; entityType: string; entityId: string; detail: string }
 

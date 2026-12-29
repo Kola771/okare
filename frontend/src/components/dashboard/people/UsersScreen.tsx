@@ -70,7 +70,7 @@ function Tooltip({ text, children }: { text: string; children: React.ReactNode }
 /* ------------------------------------------------------------------ */
 /*  Dropdown d'actions (portail pour éviter le clipping overflow)       */
 /* ------------------------------------------------------------------ */
-function ActionMenu({ children }: { children: React.ReactNode }) {
+export function ActionMenu({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -79,15 +79,15 @@ function ActionMenu({ children }: { children: React.ReactNode }) {
   const reposition = useCallback(() => {
     if (!btnRef.current) return;
     const r = btnRef.current.getBoundingClientRect();
-    const menuH = 200;
+    const menuH = menuRef.current?.offsetHeight ?? 0;
     const spaceBelow = window.innerHeight - r.bottom;
-    const top = spaceBelow < menuH ? r.top - menuH + window.scrollY : r.bottom + 4 + window.scrollY;
+    const top = spaceBelow < menuH + 8 ? r.top - menuH - 4 + window.scrollY : r.bottom + 4 + window.scrollY;
     setPos({ top, left: Math.max(8, r.right - 180 + window.scrollX) });
   }, []);
 
   useEffect(() => {
     if (!open) return;
-    reposition();
+    requestAnimationFrame(reposition);
     function close(e: MouseEvent) {
       if (menuRef.current?.contains(e.target as Node) || btnRef.current?.contains(e.target as Node)) return;
       setOpen(false);
@@ -115,7 +115,7 @@ function ActionMenu({ children }: { children: React.ReactNode }) {
   );
 }
 
-function ActionItem({ label, onClick, danger, tooltip }: { label: string; onClick: () => void; danger?: boolean; tooltip?: string }) {
+export function ActionItem({ label, onClick, danger, tooltip }: { label: string; onClick: () => void; danger?: boolean; tooltip?: string }) {
   return (
     <button type="button" onClick={onClick} title={tooltip}
       className={`block w-full px-4 py-2.5 text-left text-[13px] font-medium hover:bg-sable/60 ${danger ? 'text-erreur' : 'text-piment-ink'}`}>
@@ -124,7 +124,7 @@ function ActionItem({ label, onClick, danger, tooltip }: { label: string; onClic
   );
 }
 
-function ActionDivider() {
+export function ActionDivider() {
   return <div className="border-t border-trait" />;
 }
 
@@ -409,7 +409,7 @@ function UserFormSheet({ open, onClose, target, onDone }: {
         </div>
         <div className="flex flex-col gap-1.5">
           <label htmlFor="user-phone" className="text-[13px] font-semibold text-encre">Téléphone</label>
-          <input id="user-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+2290197000001"
+          <input id="user-phone" type="tel" inputMode="numeric" maxLength={10} value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="01 97 00 00 01"
             className="h-12 rounded-field border border-bordure-douce px-4 text-[15px]" />
         </div>
         <div className="flex flex-col gap-1.5">

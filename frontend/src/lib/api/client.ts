@@ -23,6 +23,7 @@ function call<K extends keyof Registry>(name: K): Fn<K> {
 
 export const createUser = call('createUser');
 export const restoreUser = call('restoreUser');
+export const restoreVendor = call('restoreVendor');
 export const updateUser = call('updateUser');
 export const deleteUser = call('deleteUser');
 export const addFavorite = call('addFavorite');
@@ -87,6 +88,8 @@ export const getSettings = call('getSettings');
 export const getSharedReport = call('getSharedReport');
 export const getVendorMe = call('getVendorMe');
 export const getZones = call('getZones');
+export const createVendor = call('createVendor');
+export const deleteVendor = call('deleteVendor');
 export const listAdsOverview = call('listAdsOverview');
 export const listAudit = call('listAudit');
 export const listClaims = call('listClaims');

@@ -28,7 +28,7 @@ export function ClaimCodeButton({ vendorId, vendorName }: { vendorId: string; ve
           <div className="font-mono text-[40px] font-extrabold tracking-[10px] text-charbon">{res?.code}</div>
           <div className="mt-1 text-[13px] text-ardoise">Valable 72 h, jusqu’au {until}</div>
         </div>
-        <ol className="m-0 flex flex-col gap-1.5 pl-5 text-sm">
+        <ol className="m-0 flex flex-col gap-1.5 text-sm">
           <li>Le vendeur crée son compte OKARE avec son téléphone.</li>
           <li>Dans son profil : « Je suis vendeur sur OKARE », puis il saisit le code.</li>
           <li>Sa fiche passe « a un compte » ; il voit ses stats, ses avis et son menu.</li>

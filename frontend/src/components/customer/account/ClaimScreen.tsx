@@ -13,8 +13,8 @@ import { PhoneField } from '@/components/ui/Fields';
 
 const box = 'flex flex-col gap-3.5 rounded-[20px] border border-trait bg-surface p-5 lg:p-6';
 const primary = 'flex min-h-12 items-center justify-center rounded-btn bg-piment px-5 text-[15px] font-bold text-white no-underline hover:text-white disabled:opacity-60';
-const STATUS = { PENDING: ['En attente d’un admin', 'bg-attention-soft text-attention'], APPROVED: ['Acceptée', 'bg-ok-soft text-ok'],
-  REJECTED: ['Refusée', 'bg-erreur-soft text-erreur'], EXPIRED: ['Expirée', 'bg-argile text-encre'] } as const;
+const STATUS = { PENDING: ['En attente d\u2019un admin', 'bg-attention-soft text-attention'], APPROVED: ['Accept\u00e9e', 'bg-ok-soft text-ok'],
+  REJECTED: ['Refus\u00e9e', 'bg-erreur-soft text-erreur'], EXPIRED: ['Expir\u00e9e', 'bg-argile text-encre'] } as const;
 
 export function ClaimScreen() {
   const toast = useToast();
@@ -23,6 +23,7 @@ export function ClaimScreen() {
   const [phone, setPhone] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [linked, setLinked] = useState<string | null>(null);
+  const hasPending = mine.data?.some((c) => c.status === 'PENDING') ?? false;
 
   const run = async (p: Promise<{ vendorName: string }>, ok: (name: string) => void) => {
     setErrors({});
@@ -41,13 +42,28 @@ export function ClaimScreen() {
 
       {linked ? (
         <section className={`${box} border-ok bg-ok-soft`}>
-          <b className="text-lg text-ok">C’est fait : {linked} est relié à ton compte.</b>
+          <b className="text-lg text-ok">C'est fait : {linked} est relié à ton compte.</b>
           <Link href="/seller" className={primary}>Ouvrir mon espace vendeur</Link>
         </section>
+      ) : hasPending ? (
+        <>
+          <section className={`${box} border-attention bg-attention-soft`}>
+            <b className="text-lg text-attention">Ta demande est en cours de vérification</b>
+            <p className="m-0 text-[15px] text-ardoise">Un admin vérifie que c'est bien ta fiche. Tu recevras une réponse en général dans la journée. En attendant, tu ne peux pas faire d'autre demande.</p>
+          </section>
+          <section className={box}>
+            <h2 className="m-0 text-lg font-extrabold">Mes demandes</h2>
+            {mine.data!.map((c) => (
+              <div key={c.id} className="flex items-center justify-between gap-3 border-t border-trait pt-3 first-of-type:border-0 first-of-type:pt-0">
+                <span><b className="block">{c.vendorName}</b><span className="text-xs text-ardoise">{c.byCode ? 'avec un code' : 'demande'} · {new Date(c.createdAt).toLocaleDateString('fr-FR')}</span></span>
+                <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${STATUS[c.status][1]}`}>{STATUS[c.status][0]}</span>
+              </div>))}
+          </section>
+        </>
       ) : (
         <>
           <section className={box}>
-            <div><h2 className="m-0 text-lg font-extrabold">J’ai un code</h2>
+            <div><h2 className="m-0 text-lg font-extrabold">J'ai un code</h2>
               <p className="m-0 mt-0.5 text-[13px] text-ardoise">6 chiffres envoyés par ton agent sur WhatsApp, valables 72 h.</p></div>
             <input aria-label="Code à 6 chiffres" inputMode="numeric" maxLength={7} placeholder="000000" value={code}
               onChange={(e) => setCode(e.target.value.replace(/[^\d]/g, '').slice(0, 6))}
@@ -57,8 +73,8 @@ export function ClaimScreen() {
           </section>
 
           <section className={box}>
-            <div><h2 className="m-0 text-lg font-extrabold">Je n’ai pas de code</h2>
-              <p className="m-0 mt-0.5 text-[13px] text-ardoise">Donne le numéro de ta fiche (celui où les clients t’écrivent). Un admin vérifie que c’est bien toi, en général dans la journée.</p></div>
+            <div><h2 className="m-0 text-lg font-extrabold">Je n'ai pas de code</h2>
+              <p className="m-0 mt-0.5 text-[13px] text-ardoise">Donne le numéro de ta fiche (celui où les clients t'écrivent). Un admin vérifie que c'est bien toi, en général dans la journée.</p></div>
             <PhoneField label="Numéro de ma fiche" placeholder="01 XX XX XX XX" value={phone} error={errors.phone} onChange={(e) => setPhone(e.target.value)} />
             <button type="button" className={primary} disabled={phone.replace(/\D/g, '').length < 10}
               onClick={() => run(requestClaim(phone), (n) => { toast(`Demande envoyée pour ${n}`, 'success'); setPhone(''); })}>Envoyer ma demande</button>
