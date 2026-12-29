@@ -77,7 +77,7 @@ export function ClaimScreen() {
               <p className="m-0 mt-0.5 text-[13px] text-ardoise">Donne le numéro de ta fiche (celui où les clients t'écrivent). Un admin vérifie que c'est bien toi, en général dans la journée.</p></div>
             <PhoneField label="Numéro de ma fiche" placeholder="01 XX XX XX XX" value={phone} error={errors.phone} onChange={(e) => setPhone(e.target.value)} />
             <button type="button" className={primary} disabled={phone.replace(/\D/g, '').length < 10}
-              onClick={() => run(requestClaim(phone), (n) => { toast(`Demande envoyée pour ${n}`, 'success'); setPhone(''); })}>Envoyer ma demande</button>
+              onClick={() => run(requestClaim(`+229${phone}`), (n) => { toast(`Demande envoyée pour ${n}`, 'success'); setPhone(''); })}>Envoyer ma demande</button>
           </section>
 
           {!!mine.data?.length && (

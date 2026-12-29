@@ -36,7 +36,7 @@ export function PhoneAuthForm({ mode, submitLabel, submitTone = 'piment', onDone
     setErrors({});
     setBusy(true);
     try {
-      await (mode === 'register' ? register : login)({ phone, password });
+      await (mode === 'register' ? register : login)({ phone: `+229${phone}`, password });
       onDone();
     } catch (err) {
       const details = isApiError(err) && err.details && typeof err.details === 'object' ? (err.details as Record<string, string>) : {};

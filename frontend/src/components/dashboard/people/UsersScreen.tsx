@@ -386,10 +386,12 @@ function UserFormSheet({ open, onClose, target, onDone }: {
     setBusy(true);
     try {
       if (isEdit) {
-        await updateUser(target.id, { fullName: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, role });
+        const tel = phone.trim() ? `+229${phone.trim()}` : undefined;
+        await updateUser(target.id, { fullName: name.trim(), phone: tel, email: email.trim() || undefined, role });
         onDone('Utilisateur modifié');
       } else {
-        await createUser({ fullName: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, role, password });
+        const tel = phone.trim() ? `+229${phone.trim()}` : undefined;
+        await createUser({ fullName: name.trim(), phone: tel, email: email.trim() || undefined, role, password });
         onDone('Utilisateur créé');
       }
     } catch (e) {

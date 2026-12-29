@@ -26,7 +26,7 @@ export function ForgotForm({ onBack }: { onBack: () => void }) {
       e.preventDefault();
       setBusy(true);
       try {
-        await forgotPassword(phone);
+        await forgotPassword(`+229${phone}`);
         setSent(true);
       } catch (err) {
         setError(errorMessage(err));

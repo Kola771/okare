@@ -23,7 +23,7 @@ export function AddVendorButton({ onCreated }: { onCreated?: () => void }) {
     if (!name.trim() || !phone.trim()) return;
     setBusy(true);
     try {
-      await createVendor({ displayName: name.trim(), contactPhone: phone.trim(), email: email.trim() || undefined });
+      await createVendor({ displayName: name.trim(), contactPhone: `+229${phone.trim()}`, email: email.trim() || undefined });
       toast('Vendeur créé avec succès.');
       setOpen(false);
       reset();
