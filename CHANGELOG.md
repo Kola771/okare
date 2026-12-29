@@ -15,23 +15,28 @@
 ### Rattachement client
 - **Formulaires masqués quand une demande est en cours** : si le client a une demande PENDING, les formulaires (code + téléphone) sont remplacés par un message « Ta demande est en cours de vérification ».
 
-### Validation téléphone (global)
-- **Chiffres uniquement** dans tous les champs téléphone (PhoneField, AddVendorSheet, UsersScreen).
-- **Maximum 10 caractères** : `maxLength={10}` + filtrage des non-chiffres côté `onChange`.
+### Champs téléphone (global)
+- **Composant `PhoneField` unifié** : tous les champs téléphone de l'appli utilisent `PhoneField` (+229 visible, chiffres uniquement, max 10, formatage par paires `01 62 12 26 97`).
+- **Préfixe +229 envoyé au backend** : tous les formulaires envoient le numéro en E.164 (`+2290156897423`) à la base de données.
 - `inputMode="numeric"` pour afficher le pavé numérique sur mobile.
+- Formulaires concernés : inscription, connexion, mot de passe oublié, créer utilisateur, ajouter vendeur, rattachement par téléphone, fiche POS (dashboard SheetInfo + vendeur InfoForm), nouveau POS (wizard).
 
 ### API frontend
 - `createVendor()`, `deleteVendor()`, `restoreVendor()` ajoutés dans `lib/api/server/admin-pos.ts` et `lib/api/client.ts`.
 - `ActionMenu`, `ActionItem`, `ActionDivider` exportés depuis `UsersScreen` pour réutilisation.
 
 ### Fichiers modifiés
-| Fichier | Lignes |
-|---------|--------|
-| `components/dashboard/vendors/AddVendorSheet.tsx` | 67 (nouveau) |
-| `components/dashboard/vendors/VendorsScreen.tsx` | 175 |
-| `components/dashboard/people/UsersScreen.tsx` | ~430 |
-| `components/dashboard/claims/ClaimsScreen.tsx` | ~100 |
-| `components/customer/account/ClaimScreen.tsx` | 101 |
-| `components/ui/Fields.tsx` | 85 |
+| Fichier | Changement |
+|---------|------------|
+| `components/ui/Fields.tsx` | `PhoneField` : +229, formatage, `fmtPhone` exporté |
+| `components/dashboard/vendors/AddVendorSheet.tsx` | Utilise `PhoneField`, +229 au submit |
+| `components/dashboard/vendors/VendorsScreen.tsx` | Actions, rattachement direct, suppression |
+| `components/dashboard/people/UsersScreen.tsx` | Utilise `PhoneField`, +229 au submit |
+| `components/dashboard/claims/ClaimsScreen.tsx` | Lien WhatsApp de vérification |
+| `components/dashboard/points/SheetInfo.tsx` | Utilise `PhoneField`, +229 au submit |
+| `components/customer/account/ClaimScreen.tsx` | Masque formulaires si PENDING, +229 |
+| `components/customer/auth/PhoneAuthForm.tsx` | +229 au submit |
+| `components/customer/auth/ForgotForm.tsx` | +229 au submit |
+| `components/seller/manage/InfoForm.tsx` | +229 au submit |
 | `lib/api/client.ts` | +3 exports |
 | `lib/api/server/admin-pos.ts` | +12 lignes |
