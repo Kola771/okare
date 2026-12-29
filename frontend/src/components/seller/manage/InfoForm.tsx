@@ -29,7 +29,9 @@ export function InfoForm({ posId, initial, canBeParticulier }: { posId: string; 
     setBusy(true);
     setErrors({});
     try {
-      const { version } = await updatePosInfo(posId, { ...v, callPhone: v.callPhone || null });
+      const wp = v.whatsappPhone.trim() ? `+229${v.whatsappPhone.replace(/\D/g, '')}` : v.whatsappPhone;
+      const cp = v.callPhone?.trim() ? `+229${v.callPhone.replace(/\D/g, '')}` : null;
+      const { version } = await updatePosInfo(posId, { ...v, whatsappPhone: wp, callPhone: cp });
       set({ version });
       toast('Informations enregistrées', 'success');
       router.refresh();

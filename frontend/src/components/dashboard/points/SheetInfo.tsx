@@ -73,8 +73,10 @@ export function SheetInfo({ pos, sheet, onChange }: { pos: ManagedPos; sheet: Po
     e.preventDefault();
     setErrors({});
     try {
+      const wp = v.whatsappPhone.trim() ? `+229${v.whatsappPhone.replace(/\D/g, '')}` : v.whatsappPhone;
+      const cp = v.callPhone?.trim() ? `+229${v.callPhone.replace(/\D/g, '')}` : null;
       await updatePosInfo(pos.id, {
-        ...v, callPhone: v.callPhone || null, locationLat: loc.lat, locationLng: loc.lng,
+        ...v, whatsappPhone: wp, callPhone: cp, locationLat: loc.lat, locationLng: loc.lng,
         zoneId: geoZoneId || undefined, neighborhoodId: geoNeighborhoodId,
       });
       toast('Fiche enregistrée', 'success');
