@@ -32,8 +32,11 @@ const box = (error?: string) =>
   `flex min-h-[52px] items-center gap-2.5 rounded-[14px] border bg-surface px-3.5 ${error ? 'border-erreur' : 'border-bordure-douce'}`;
 const input = 'min-w-0 flex-1 border-0 bg-transparent text-base text-charbon outline-none';
 
-export function PhoneField({ label, error, hint, aside, onChange, ...rest }: FieldProps) {
+export const fmtPhone = (v: string) => v.replace(/(\d{2})(?=\d)/g, '$1 ');
+
+export function PhoneField({ label, error, hint, aside, onChange, value, ...rest }: FieldProps) {
   const id = useId();
+  const raw = typeof value === 'string' ? value.replace(/\D/g, '').slice(0, 10) : '';
   const handleChange: typeof onChange = (e) => {
     e.target.value = e.target.value.replace(/\D/g, '').slice(0, 10);
     onChange?.(e);
@@ -43,7 +46,7 @@ export function PhoneField({ label, error, hint, aside, onChange, ...rest }: Fie
       <span className={box(error)}>
         <span className="border-r border-trait pr-2.5 text-[15px] font-bold">+229</span>
         <input id={id} type="tel" inputMode="numeric" autoComplete="tel" placeholder="01 XX XX XX XX"
-          maxLength={10} aria-invalid={!!error} aria-describedby={error ? `${id}-err` : undefined}
+          maxLength={14} value={fmtPhone(raw)} aria-invalid={!!error} aria-describedby={error ? `${id}-err` : undefined}
           className={input} onChange={handleChange} {...rest} />
       </span>
     </Frame>

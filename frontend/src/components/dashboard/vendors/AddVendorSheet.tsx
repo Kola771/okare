@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { createVendor, errorMessage } from '@/lib/api';
 import { btn } from '@/components/admin/AdminParts';
 import { Sheet } from '@/components/ui/Sheet';
+import { fmtPhone } from '@/components/ui/Fields';
 import { useToast } from '@/components/providers/ToastProvider';
 
 export function AddVendorButton({ onCreated }: { onCreated?: () => void }) {
@@ -48,7 +49,7 @@ export function AddVendorButton({ onCreated }: { onCreated?: () => void }) {
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium">
           Téléphone <span className="text-xs text-ardoise">(obligatoire)</span>
-          <input value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} type="tel" inputMode="numeric" maxLength={10} className="rounded-btn border border-trait bg-surface px-3 py-2 text-sm" placeholder="01 97 00 00 01" />
+          <input value={fmtPhone(phone)} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} type="tel" inputMode="numeric" maxLength={14} className="rounded-btn border border-trait bg-surface px-3 py-2 text-sm" placeholder="01 97 00 00 01" />
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium">
           E-mail <span className="text-xs text-ardoise">(optionnel)</span>

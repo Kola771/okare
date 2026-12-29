@@ -12,6 +12,7 @@ import { Pager, usePaged } from '@/components/admin/Pager';
 import { useApi } from '@/components/admin/useApi';
 import { useToast } from '@/components/providers/ToastProvider';
 import { Sheet } from '@/components/ui/Sheet';
+import { fmtPhone } from '@/components/ui/Fields';
 import { ErrorState, LoadingList } from '@/components/ui/States';
 import { ROLES, type Role } from '@/shared/enums';
 import { RoleRightsCard } from './RoleRightsCard';
@@ -409,7 +410,7 @@ function UserFormSheet({ open, onClose, target, onDone }: {
         </div>
         <div className="flex flex-col gap-1.5">
           <label htmlFor="user-phone" className="text-[13px] font-semibold text-encre">Téléphone</label>
-          <input id="user-phone" type="tel" inputMode="numeric" maxLength={10} value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="01 97 00 00 01"
+          <input id="user-phone" type="tel" inputMode="numeric" maxLength={14} value={fmtPhone(phone)} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="01 97 00 00 01"
             className="h-12 rounded-field border border-bordure-douce px-4 text-[15px]" />
         </div>
         <div className="flex flex-col gap-1.5">
