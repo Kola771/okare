@@ -14,6 +14,7 @@ import { useApi } from '@/components/admin/useApi';
 import { useToast } from '@/components/providers/ToastProvider';
 import { Skeleton } from '@/components/ui/States';
 import { POS_TYPE_LABEL, POS_TYPES, type PosType } from '@/shared/enums';
+import { PhoneField } from '@/components/ui/Fields';
 import { displayPhone } from '@/shared/format';
 import { CoverPhotoCard } from '@/components/seller/manage/CoverPhotoCard';
 import { OtherPhotosCard } from '@/components/seller/manage/OtherPhotosCard';
@@ -95,13 +96,8 @@ export function SheetInfo({ pos, sheet, onChange }: { pos: ManagedPos; sheet: Po
                 {POS_TYPES.map((t) => <option key={t} value={t}>{POS_TYPE_LABEL[t]}</option>)}
               </select>
             </Field>
-            <Field label="WhatsApp commandes" error={errors.whatsappPhone}>
-              <span className="flex"><span className="flex items-center rounded-l-xl border border-r-0 border-trait bg-surface-inset px-3 text-[15px] font-normal">+229</span>
-                <input className={`${inputCls} rounded-l-none`} inputMode="tel" value={v.whatsappPhone} onChange={(e) => set({ whatsappPhone: e.target.value })} /></span>
-            </Field>
-            <Field label="Appels (si différent)" error={errors.callPhone}>
-              <input className={inputCls} inputMode="tel" value={v.callPhone} placeholder="01 XX XX XX XX" onChange={(e) => set({ callPhone: e.target.value })} />
-            </Field>
+            <PhoneField label="WhatsApp commandes" value={v.whatsappPhone} onChange={(e) => set({ whatsappPhone: e.target.value })} error={errors.whatsappPhone} />
+            <PhoneField label="Appels (si différent)" value={v.callPhone} onChange={(e) => set({ callPhone: e.target.value })} error={errors.callPhone} placeholder="01 XX XX XX XX" />
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             {sheet.whatsappVerifiedAt ? <Pill tone="ok">WhatsApp vérifié par message test</Pill> : <Pill tone="warn">WhatsApp à vérifier par message test</Pill>}
