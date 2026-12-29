@@ -45,9 +45,9 @@ export function PhoneField({ label, error, hint, aside, onChange, value, ...rest
     <Frame id={id} label={label} error={error} hint={hint} aside={aside}>
       <span className={box(error)}>
         <span className="border-r border-trait pr-2.5 text-[15px] font-bold">+229</span>
-        <input id={id} type="tel" inputMode="numeric" autoComplete="tel" placeholder="01 XX XX XX XX"
+        <input {...rest} id={id} type="tel" inputMode="numeric" autoComplete="tel" placeholder="01 XX XX XX XX"
           maxLength={14} value={fmtPhone(raw)} aria-invalid={!!error} aria-describedby={error ? `${id}-err` : undefined}
-          className={input} onChange={handleChange} {...rest} />
+          className={input} onChange={handleChange} />
       </span>
     </Frame>
   );
